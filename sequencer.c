@@ -623,7 +623,7 @@ static int do_recursive_merge(struct repository *r,
 			      struct replay_opts *opts)
 {
 	struct merge_options o;
-	struct merge_result result;
+	struct merge_ort_result result;
 	struct tree *next_tree, *base_tree, *head_tree;
 	int clean, show_output;
 	int i;
