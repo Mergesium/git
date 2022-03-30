@@ -961,7 +961,7 @@ static int do_remerge_diff(struct rev_info *opt,
 {
 	struct merge_options o;
 	struct commit_list *bases;
-	struct merge_result res = {0};
+	struct merge_ort_result res = {0};
 	struct pretty_print_context ctx = {0};
 	struct commit *parent1 = parents->item;
 	struct commit *parent2 = parents->next->item;

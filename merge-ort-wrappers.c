@@ -24,7 +24,7 @@ int merge_ort_nonrecursive(struct merge_options *opt,
 			   struct tree *merge,
 			   struct tree *merge_base)
 {
-	struct merge_result result;
+	struct merge_ort_result result;
 
 	if (unclean(opt, head))
 		return -1;
@@ -48,7 +48,7 @@ int merge_ort_recursive(struct merge_options *opt,
 			struct commit **result)
 {
 	struct tree *head = repo_get_commit_tree(opt->repo, side1);
-	struct merge_result tmp;
+	struct merge_ort_result tmp;
 
 	if (unclean(opt, head))
 		return -1;

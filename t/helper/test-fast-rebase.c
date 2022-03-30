@@ -96,7 +96,7 @@ int cmd__fast_rebase(int argc, const char **argv)
 	struct commit *commit;
 	struct merge_options merge_opt;
 	struct tree *next_tree, *base_tree, *head_tree;
-	struct merge_result result;
+	struct merge_ort_result result;
 	struct strbuf reflog_msg = STRBUF_INIT;
 	struct strbuf branch_name = STRBUF_INIT;
 

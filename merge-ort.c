@@ -4267,7 +4267,7 @@ static int record_conflicted_index_entries(struct merge_options *opt)
 
 void merge_switch_to_result(struct merge_options *opt,
 			    struct tree *head,
-			    struct merge_result *result,
+			    struct merge_ort_result *result,
 			    int update_worktree_and_index,
 			    int display_update_msgs)
 {
@@ -4344,7 +4344,7 @@ void merge_switch_to_result(struct merge_options *opt,
 }
 
 void merge_finalize(struct merge_options *opt,
-		    struct merge_result *result)
+		    struct merge_ort_result *result)
 {
 	struct merge_options_internal *opti = result->priv;
 
@@ -4392,7 +4392,7 @@ static struct commit *make_virtual_commit(struct repository *repo,
 	return commit;
 }
 
-static void merge_start(struct merge_options *opt, struct merge_result *result)
+static void merge_start(struct merge_options *opt, struct merge_ort_result *result)
 {
 	struct rename_info *renames;
 	int i;
@@ -4522,7 +4522,7 @@ static void merge_start(struct merge_options *opt, struct merge_result *result)
 }
 
 static void merge_check_renames_reusable(struct merge_options *opt,
-					 struct merge_result *result,
+					 struct merge_ort_result *result,
 					 struct tree *merge_base,
 					 struct tree *side1,
 					 struct tree *side2)
@@ -4574,7 +4574,7 @@ static void merge_ort_nonrecursive_internal(struct merge_options *opt,
 					    struct tree *merge_base,
 					    struct tree *side1,
 					    struct tree *side2,
-					    struct merge_result *result)
+					    struct merge_ort_result *result)
 {
 	struct object_id working_tree_oid;
 
@@ -4635,7 +4635,7 @@ static void merge_ort_internal(struct merge_options *opt,
 			       struct commit_list *merge_bases,
 			       struct commit *h1,
 			       struct commit *h2,
-			       struct merge_result *result)
+			       struct merge_ort_result *result)
 {
 	struct commit *next;
 	struct commit *merged_merge_bases;
@@ -4715,7 +4715,7 @@ void merge_incore_nonrecursive(struct merge_options *opt,
 			       struct tree *merge_base,
 			       struct tree *side1,
 			       struct tree *side2,
-			       struct merge_result *result)
+			       struct merge_ort_result *result)
 {
 	trace2_region_enter("merge", "incore_nonrecursive", opt->repo);
 
@@ -4741,7 +4741,7 @@ void merge_incore_recursive(struct merge_options *opt,
 			    struct commit_list *merge_bases,
 			    struct commit *side1,
 			    struct commit *side2,
-			    struct merge_result *result)
+			    struct merge_ort_result *result)
 {
 	trace2_region_enter("merge", "incore_recursive", opt->repo);
 

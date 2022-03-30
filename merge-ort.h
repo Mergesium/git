@@ -7,7 +7,7 @@ struct commit;
 struct tree;
 struct strmap;
 
-struct merge_result {
+struct merge_ort_result {
 	/*
 	 * Whether the merge is clean; possible values:
 	 *    1: clean
@@ -61,7 +61,7 @@ void merge_incore_recursive(struct merge_options *opt,
 			    struct commit_list *merge_bases,
 			    struct commit *side1,
 			    struct commit *side2,
-			    struct merge_result *result);
+			    struct merge_ort_result *result);
 
 /*
  * rename-detecting three-way merge, no recursion.
@@ -71,17 +71,17 @@ void merge_incore_nonrecursive(struct merge_options *opt,
 			       struct tree *merge_base,
 			       struct tree *side1,
 			       struct tree *side2,
-			       struct merge_result *result);
+			       struct merge_ort_result *result);
 
 /* Update the working tree and index from head to result after incore merge */
 void merge_switch_to_result(struct merge_options *opt,
 			    struct tree *head,
-			    struct merge_result *result,
+			    struct merge_ort_result *result,
 			    int update_worktree_and_index,
 			    int display_update_msgs);
 
 /* Do needed cleanup when not calling merge_switch_to_result() */
 void merge_finalize(struct merge_options *opt,
-		    struct merge_result *result);
+		    struct merge_ort_result *result);
 
 #endif
