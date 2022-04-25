@@ -84,4 +84,6 @@ void merge_switch_to_result(struct merge_options *opt,
 void merge_finalize(struct merge_options *opt,
 		    struct merge_ort_result *result);
 
+int ort_unclean(struct merge_options *opt, struct tree *head);
+
 #endif

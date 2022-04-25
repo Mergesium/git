@@ -4,7 +4,7 @@
 
 #include "commit.h"
 
-static int unclean(struct merge_options *opt, struct tree *head)
+int ort_unclean(struct merge_options *opt, struct tree *head)
 {
 	/* Sanity check on repo state; index must match head */
 	struct strbuf sb = STRBUF_INIT;
@@ -26,7 +26,7 @@ int merge_ort_nonrecursive(struct merge_options *opt,
 {
 	struct merge_ort_result result;
 
-	if (unclean(opt, head))
+	if (ort_unclean(opt, head))
 		return -1;
 
 	if (oideq(&merge_base->object.oid, &merge->object.oid)) {
@@ -50,7 +50,7 @@ int merge_ort_recursive(struct merge_options *opt,
 	struct tree *head = repo_get_commit_tree(opt->repo, side1);
 	struct merge_ort_result tmp;
 
-	if (unclean(opt, head))
+	if (ort_unclean(opt, head))
 		return -1;
 
 	memset(&tmp, 0, sizeof(tmp));
