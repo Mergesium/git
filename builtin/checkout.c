@@ -301,9 +301,9 @@ static int checkout_merged(int pos, const struct checkout *state,
 	merge_status = ll_merge(&result_buf, path, &ancestor, "base",
 				&ours, "ours", &theirs, "theirs",
 				state->istate, &ll_opts);
-	free(ancestor.ptr);
-	free(ours.ptr);
-	free(theirs.ptr);
+	free_mmfile(&ancestor);
+	free_mmfile(&ours);
+	free_mmfile(&theirs);
 	if (merge_status == LL_MERGE_BINARY_CONFLICT)
 		warning("Cannot merge binary files: %s (%s vs. %s)",
 			path, "ours", "theirs");
