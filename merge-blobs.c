@@ -24,11 +24,6 @@ static int fill_mmfile_blob(mmfile_t *f, struct blob *obj)
 	return 0;
 }
 
-static void free_mmfile(mmfile_t *f)
-{
-	free(f->ptr);
-}
-
 static void *three_way_filemerge(struct index_state *istate,
 				 const char *path,
 				 mmfile_t *base,

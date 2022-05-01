@@ -1101,9 +1101,9 @@ static int merge_3way(struct merge_options *opt,
 	free(base);
 	free(name1);
 	free(name2);
-	free(orig.ptr);
-	free(src1.ptr);
-	free(src2.ptr);
+	free_mmfile(&orig);
+	free_mmfile(&src1);
+	free_mmfile(&src2);
 	return merge_status;
 }
 

@@ -353,9 +353,9 @@ static int ll_merge_in_worktree(struct notes_merge_options *o,
 			  &local, o->local_ref, &remote, o->remote_ref,
 			  o->repo->index, NULL);
 
-	free(base.ptr);
-	free(local.ptr);
-	free(remote.ptr);
+	free_mmfile(&base);
+	free_mmfile(&local);
+	free_mmfile(&remote);
 
 	if (status == LL_MERGE_BINARY_CONFLICT)
 		warning("Cannot merge binary files: %s (%s vs. %s)",
