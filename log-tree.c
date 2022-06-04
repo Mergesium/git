@@ -10,6 +10,7 @@
 #include "graph.h"
 #include "log-tree.h"
 #include "merge-ort.h"
+#include "merge.h"
 #include "reflog-walk.h"
 #include "refs.h"
 #include "string-list.h"
@@ -959,7 +960,9 @@ static int do_remerge_diff(struct rev_info *opt,
 			   struct object_id *oid,
 			   struct commit *commit)
 {
-	struct merge_options o;
+	struct merge_options_common oc = MERGE_OPTIONS_COMMON_INIT;
+	struct merge_xopts_common xc = MERGE_XOPTS_COMMON_INIT;
+	struct merge_options o = MERGE_RECURSIVE_OPTIONS_INIT_P;
 	struct commit_list *bases;
 	struct merge_ort_result res = {0};
 	struct pretty_print_context ctx = {0};
@@ -969,7 +972,8 @@ static int do_remerge_diff(struct rev_info *opt,
 	struct strbuf parent2_desc = STRBUF_INIT;
 
 	/* Setup merge options */
-	init_merge_options(&o, the_repository);
+	merge_options_common_config(&oc);
+	init_merge_recursive_options(&o, &oc, &xc);
 	o.show_rename_progress = 0;
 	o.record_conflict_msgs_as_headers = 1;
 	o.msg_header_prefix = "remerge";

@@ -1,4 +1,7 @@
 #include "cache.h"
+#include "commit-reach.h"
+#include "ll-merge.h"
+#include "merge.h"
 #include "merge-ort.h"
 #include "merge-ort-wrappers.h"
 
@@ -44,19 +47,68 @@ int merge_ort_nonrecursive(struct merge_options *opt,
 int merge_ort_recursive(struct merge_options *opt,
 			struct commit *side1,
 			struct commit *side2,
-			struct commit_list *merge_bases,
+			struct commit_list *common,
 			struct commit **result)
 {
-	struct tree *head = repo_get_commit_tree(opt->repo, side1);
+	struct tree *head;
 	struct merge_ort_result tmp;
+	struct commit_list *merge_bases = NULL;
 
+	head = repo_get_commit_tree(opt->repo, side1);
 	if (ort_unclean(opt, head))
 		return -1;
+
+	for (struct commit_list *j = common; j; j = j->next)
+		commit_list_insert(j->item, &merge_bases);
 
 	memset(&tmp, 0, sizeof(tmp));
 	merge_incore_recursive(opt, merge_bases, side1, side2, &tmp);
 	merge_switch_to_result(opt, head, &tmp, 1, 1);
-	*result = NULL;
 
 	return tmp.clean;
+}
+
+enum ll_merge_result merge_ort_wrap(
+			const struct merge_options_common *oc,
+			struct merge_xopts_common *xc,
+		    struct commit *head_commit,
+		    struct commit_list *remoteheads)
+{
+	struct commit *branch = NULL;
+	struct commit_list *common = NULL;
+
+	if (remoteheads && !remoteheads->next) {
+		branch = remoteheads->item;
+		common = repo_get_merge_bases(oc->repo, head_commit, branch);
+	}
+
+	struct merge_options opt = {
+		.xc = xc,
+	};
+
+	assert(remoteheads);
+	assert(!remoteheads->next);
+
+	init_merge_recursive_options(&opt, oc, xc);
+
+	enum ll_merge_result common_res =
+		merge_common_scenarios_multibase(oc, opt.xc, head_commit, remoteheads, common);
+	if (common_res != LL_MERGE_CONFLICTS_UNRESOLVED)
+		return common_res;
+
+	/* Arguments and their derivatives */
+	opt.branch1 = oc->head_label;
+	opt.branch2 = merge_remote_util(branch)->name;
+
+	common = reverse_commit_list(common);
+
+	struct merge_ort_result tmp;
+	struct tree *head = repo_get_commit_tree(opt.repo, head_commit);
+	if (ort_unclean(&opt, head))
+		return -1;
+	memset(&tmp, 0, sizeof(tmp));
+	merge_incore_recursive(&opt, common, head_commit, branch, &tmp);
+	merge_switch_to_result(&opt, head, &tmp, 1, 1);
+
+	return ll_result_from_clean(tmp.clean);
 }

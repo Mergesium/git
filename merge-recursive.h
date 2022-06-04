@@ -1,7 +1,8 @@
 #ifndef MERGE_RECURSIVE_H
 #define MERGE_RECURSIVE_H
-
-#include "strbuf.h"
+// #include "ll-merge.h"
+//#include "strbuf.h"
+#include "merge-interface.h"
 
 struct commit;
 struct commit_list;
@@ -10,6 +11,7 @@ struct repository;
 struct tree;
 
 struct merge_options_internal;
+/* FIXME: rename "struct merge_options" to "struct merge_options_recursive" */
 struct merge_options {
 	struct repository *repo;
 
@@ -29,34 +31,29 @@ struct merge_options {
 	int rename_score;
 	int show_rename_progress;
 
-	/* xdiff-related options (patience, ignore whitespace, ours/theirs) */
-	long xdl_opts;
-	enum {
-		MERGE_VARIANT_NORMAL = 0,
-		MERGE_VARIANT_OURS,
-		MERGE_VARIANT_THEIRS
-	} recursive_variant;
-
-	/* console output related options */
-	int verbosity;
-	unsigned buffer_output; /* 1: output at end, 2: keep buffered */
-	struct strbuf obuf;     /* output buffer; if buffer_output == 2, caller
-				 * must handle and call strbuf_release */
-
 	/* miscellaneous control options */
-	const char *subtree_shift;
-	unsigned renormalize : 1;
 	unsigned record_conflict_msgs_as_headers : 1;
+
 	const char *msg_header_prefix;
+
+	/* private copy of the common options */
+	struct merge_options_common oc;
+
+	/* pointer to struct of common -X options, shared with caller */
+	struct merge_xopts_common *xc;
 
 	/* internal fields used by the implementation */
 	struct merge_options_internal *priv;
 };
+#define MERGE_RECURSIVE_OPTIONS_INIT { .xc = xc, }
+#define MERGE_RECURSIVE_OPTIONS_INIT_P { .xc = &xc, }
 
-void init_merge_options(struct merge_options *opt, struct repository *repo);
+void init_merge_recursive_options(struct merge_options *opt,
+	const struct merge_options_common *oc,
+	struct merge_xopts_common *xc);
 
 /* parse the option in s and update the relevant field of opt */
-int parse_merge_opt(struct merge_options *opt, const char *s);
+int parse_merge_recursive_opt(struct merge_options *opt, const char *s);
 
 /*
  * RETURN VALUES: All the merge_* functions below return a value as follows:
@@ -75,7 +72,7 @@ int parse_merge_opt(struct merge_options *opt, const char *s);
  *   - new index NOT written to disk
  *   - The working tree is updated with results of the merge
  */
-int merge_trees(struct merge_options *opt,
+int merge_recursive_trees(struct merge_options *opt,
 		struct tree *head,
 		struct tree *merge,
 		struct tree *merge_base);
@@ -121,5 +118,14 @@ int merge_recursive_generic(struct merge_options *opt,
 			    int num_merge_bases,
 			    const struct object_id **merge_bases,
 			    struct commit **result);
+
+/*
+ * Wrapper around merge_recursive()
+ * does fast forward merge and parses xopts into struct merge_options
+ */
+enum ll_merge_result merge_recursive_wrap(const struct merge_options_common *oc,
+			struct merge_xopts_common *xc,
+		    struct commit *head,
+		    struct commit_list *remoteheads);
 
 #endif

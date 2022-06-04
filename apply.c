@@ -3490,7 +3490,7 @@ static int resolve_to(struct image *image, const struct object_id *result_id)
 	return 0;
 }
 
-static int three_way_merge(struct apply_state *state,
+static enum ll_merge_result three_way_merge(struct apply_state *state,
 			   struct image *image,
 			   char *path,
 			   const struct object_id *base,
@@ -3511,9 +3511,9 @@ static int three_way_merge(struct apply_state *state,
 	read_mmblob_deprecated(&our_file, ours);
 	read_mmblob_deprecated(&their_file, theirs);
 	status = ll_merge(&result, path,
-			  &base_file, "base",
-			  &our_file, "ours",
-			  &their_file, "theirs",
+			  &base_file,
+			  &our_file,
+			  &their_file,
 			  state->repo->index,
 			  NULL);
 	if (status == LL_MERGE_BINARY_CONFLICT)
@@ -3522,9 +3522,9 @@ static int three_way_merge(struct apply_state *state,
 	free(base_file.ptr);
 	free(our_file.ptr);
 	free(their_file.ptr);
-	if (status < 0 || !result.ptr) {
+	if (status == LL_MERGE_ERROR || !result.ptr) {
 		free(result.ptr);
-		return -1;
+		return status;
 	}
 	clear_image(image);
 	image->buf = result.ptr;
@@ -3586,7 +3586,7 @@ static int try_threeway(struct apply_state *state,
 	struct object_id pre_oid, post_oid, our_oid;
 	struct strbuf buf = STRBUF_INIT;
 	size_t len;
-	int status;
+	enum ll_merge_result status;
 	char *img;
 	struct image tmp_image;
 
@@ -3634,14 +3634,14 @@ static int try_threeway(struct apply_state *state,
 	/* in-core three-way merge between post and our using pre as base */
 	status = three_way_merge(state, image, patch->new_name,
 				 &pre_oid, &our_oid, &post_oid);
-	if (status < 0) {
+	if (status == LL_MERGE_ERROR) {
 		if (state->apply_verbosity > verbosity_silent)
 			fprintf(stderr,
 				_("Failed to perform three-way merge...\n"));
 		return status;
 	}
 
-	if (status) {
+	if (status >= LL_MERGE_CONFLICTS_UNRESOLVED) {
 		patch->conflicted_threeway = 1;
 		if (patch->is_new)
 			oidclr(&patch->threeway_stage[0]);

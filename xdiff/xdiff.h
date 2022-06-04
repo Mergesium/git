@@ -60,6 +60,7 @@ extern "C" {
 #define XDL_MERGE_ZEALOUS_ALNUM 3
 
 /* merge favor modes */
+#define XDL_MERGE_FAVOR_NONE 0
 #define XDL_MERGE_FAVOR_OURS 1
 #define XDL_MERGE_FAVOR_THEIRS 2
 #define XDL_MERGE_FAVOR_UNION 3
@@ -129,21 +130,53 @@ long xdl_mmfile_size(mmfile_t *mmf);
 int xdl_diff(mmfile_t *mf1, mmfile_t *mf2, xpparam_t const *xpp,
 	     xdemitconf_t const *xecfg, xdemitcb_t *ecb);
 
+#define XMP_LABEL_ANCESTOR 0
+#define XMP_LABEL_HEAD 1
+#define XMP_LABEL_BRANCH 2
+#define XMP_MAX_LABELS 3
+
 typedef struct s_xmparam {
 	xpparam_t xpp;
 	int marker_size;
 	int level;
 	int favor;
 	int style;
-	const char *ancestor;	/* label for orig */
-	const char *file1;	/* label for mf1 */
-	const char *file2;	/* label for mf2 */
+	const char *labels[XMP_MAX_LABELS];
 } xmparam_t;
 
 #define DEFAULT_CONFLICT_MARKER_SIZE 7
 
 int xdl_merge(mmfile_t *orig, mmfile_t *mf1, mmfile_t *mf2,
 		xmparam_t const *xmp, mmbuffer_t *result);
+
+#include "xtypes.h"
+
+struct s_xdchange;
+
+typedef struct s_xmctx_merge
+{
+	xmparam_t const xmp;
+	mmfile_t *orig, *mf1, *mf2;
+	xdfenv_t xe1, xe2;
+	struct s_xdchange *xscr1, *xscr2;
+	void *changes;
+
+	const char *ancestor;	/* label for orig */
+	const char *file1;	/* label for mf1 */
+	const char *file2;	/* label for mf2 */
+} xmctx_merge_t;
+
+enum xdl_merge_result {
+	XDL_MERGE_ERROR = 0,
+	/* leave 1 unused, corresponds to fast-forward */
+	/* leave 2 unused, corresponds to OK by external command */
+	XDL_MERGE_OK = 3, /* no conflicts remain */
+	XDL_MERGE_CONFLICTS_UNRESOLVED, /* guide does not apply cleanly */
+};
+enum xdl_merge_result xdl_merge_init(mmfile_t *orig, mmfile_t *mf1, mmfile_t *mf2,
+		xmctx_merge_t *context);
+int xdl_merge_output(xmctx_merge_t *context, mmbuffer_t *result);
+void xdl_merge_cleanup(xmctx_merge_t *context);
 
 #ifdef __cplusplus
 }

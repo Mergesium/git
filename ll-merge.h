@@ -80,14 +80,67 @@ struct ll_merge_options {
 
 	/* Extra xpparam_t flags as defined in xdiff/xdiff.h. */
 	long xdl_opts;
+
+	/* merge simplification level as defined in xdiff/xdiff.h
+	 * except 0 means "use ll-merge.c default" which is ZEALOUS.
+	 * consequently, the XDL_MERGE_MINIMAL cannot be selected this way.
+	 */
+	int xdl_merge_level;
+
+	/* Labels used for conflict markers
+	 * see diff.h
+	 */
+	const char * labels[XMP_MAX_LABELS];
 };
 
+/**
+ * @brief Possible outcomes of a low-level merge.
+ *
+ */
 enum ll_merge_result {
+	/* merge refused because it would overwrite worktree change */
+	LL_MERGE_EEXIST = -2,
+	/* Transient error like OOM */
 	LL_MERGE_ERROR = -1,
-	LL_MERGE_OK = 0,
-	LL_MERGE_CONFLICT,
+	/* already up to date */
+	LL_MERGE_UPTODATE,
+	/* caller should advance the branch. Fast Forward is available */
+	LL_MERGE_OK_FF = 1,
+	/* OK, merge was done by external command.
+	 * Nothing more to do, nothing more to report.
+	 */
+	LL_MERGE_OK_EXTERNAL = 2,
+	LL_MERGE_OK = XDL_MERGE_OK,
+	LL_MERGE_CONFLICTS_UNRESOLVED = XDL_MERGE_CONFLICTS_UNRESOLVED,
 	LL_MERGE_BINARY_CONFLICT,
+	/* Histories are unrelated, allow_unrelated_histories not set */
+	LL_MERGE_UNRELATED,
+	/* Fast-forward-only was requested, but is not possible */
+	LL_MERGE_CANT_FASTFORWARD,
+	/* Early fail (eg, guided strategy), uses stage 7 to handle conflicts */
+	LL_MERGE_REQUIRES_INDEX_V5,
+	/* EINVAL Invalid arguments; merge cannot be considered */
+	LL_MERGE_EINVAL,
 };
+
+/*
+ * Convert ll_merge_result into the "clean" status used most
+ * everywhere, to mean 1 = success, clean merge, 0 = conflicts
+ * <0 transient error
+ *
+ * LL_MERGE_OK_FF will return error because it means FF is
+ * available, but not done (FF is done in try_merge_strategy,
+ * not in the strategy itself). It is returned only by the
+ * wrapers, which require merge_options_common to calculate it,
+ * and the wrapper should only be called by try_merge_strategy.
+ * Thus, it's safe to assert (ms != LL_MERGE_OK_FF) everywhere
+ * but try_merge_strategy
+ */
+#define ll_result_tristate(ms) ((ms) <= LL_MERGE_ERROR ? -1 : \
+	(ms) < LL_MERGE_CONFLICTS_UNRESOLVED ? 1 : 0)
+
+#define ll_result_from_clean(clean) ((clean) > 0 ? LL_MERGE_OK : \
+		(clean) < 0 ? LL_MERGE_ERROR : LL_MERGE_CONFLICTS_UNRESOLVED)
 
 /**
  * Perform a three-way single-file merge in core.  This is a thin wrapper
@@ -97,9 +150,9 @@ enum ll_merge_result {
  */
 enum ll_merge_result ll_merge(mmbuffer_t *result_buf,
 	     const char *path,
-	     mmfile_t *ancestor, const char *ancestor_label,
-	     mmfile_t *ours, const char *our_label,
-	     mmfile_t *theirs, const char *their_label,
+	     mmfile_t *ancestor,
+	     mmfile_t *ours,
+	     mmfile_t *theirs,
 	     struct index_state *istate,
 	     const struct ll_merge_options *opts);
 

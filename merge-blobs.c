@@ -33,6 +33,8 @@ static void *three_way_filemerge(struct index_state *istate,
 {
 	enum ll_merge_result merge_status;
 	mmbuffer_t res;
+	static const struct ll_merge_options ll_opts = {
+		.labels = {NULL, ".our", ".their", }, };
 
 	/*
 	 * This function is only used by cmd_merge_tree, which
@@ -40,14 +42,14 @@ static void *three_way_filemerge(struct index_state *istate,
 	 * There is no need to worry about a label for the
 	 * common ancestor.
 	 */
-	merge_status = ll_merge(&res, path, base, NULL,
-				our, ".our", their, ".their",
-				istate, NULL);
+	merge_status = ll_merge(&res, path, base,
+				our, their,
+				istate, &ll_opts);
 	if (merge_status < 0)
 		return NULL;
 	if (merge_status == LL_MERGE_BINARY_CONFLICT)
 		warning("Cannot merge binary files: %s (%s vs. %s)",
-			path, ".our", ".their");
+			path, ll_opts.labels[XMP_LABEL_HEAD], ll_opts.labels[XMP_LABEL_BRANCH]);
 
 	*size = res.size;
 	return res.ptr;

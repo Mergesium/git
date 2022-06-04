@@ -88,9 +88,9 @@ int cmd_merge_file(int argc, const char **argv, const char *prefix)
 					argv[i]);
 	}
 
-	xmp.ancestor = names[1];
-	xmp.file1 = names[0];
-	xmp.file2 = names[2];
+	xmp.labels[XMP_LABEL_ANCESTOR] = names[1];
+	xmp.labels[XMP_LABEL_HEAD] = names[0];
+	xmp.labels[XMP_LABEL_BRANCH] = names[2];
 	ret = xdl_merge(mmfs + 1, mmfs + 0, mmfs + 2, &xmp, &result);
 
 	for (i = 0; i < 3; i++)

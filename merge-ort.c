@@ -639,7 +639,7 @@ static void path_msg(struct merge_options *opt,
 
 	if (opt->record_conflict_msgs_as_headers && omittable_hint)
 		return; /* Do not record mere hints in headers */
-	if (opt->priv->call_depth && opt->verbosity < 5)
+	if (opt->priv->call_depth && opt->oc.bo.verbosity < 5)
 		return; /* Ignore messages from inner merges */
 
 	sb = strmap_get(&opt->priv->output, path);
@@ -1734,7 +1734,7 @@ static void initialize_attr_index(struct merge_options *opt)
 
 	attr_index->initialized = 1;
 
-	if (!opt->renormalize)
+	if (!opt->xc->renormalize)
 		return;
 
 	mi = strmap_get(&opt->priv->paths, GITATTRIBUTES_FILE);
@@ -1777,7 +1777,7 @@ static void initialize_attr_index(struct merge_options *opt)
 	}
 }
 
-static int merge_3way(struct merge_options *opt,
+static enum ll_merge_result merge_3way(struct merge_options *opt,
 		      const char *path,
 		      const struct object_id *o,
 		      const struct object_id *a,
@@ -1788,21 +1788,21 @@ static int merge_3way(struct merge_options *opt,
 {
 	mmfile_t orig, src1, src2;
 	struct ll_merge_options ll_opts = {0};
-	char *base, *name1, *name2;
+	char *tofree[3];
 	enum ll_merge_result merge_status;
 
 	if (!opt->priv->attr_index.initialized)
 		initialize_attr_index(opt);
 
-	ll_opts.renormalize = opt->renormalize;
+	ll_opts.renormalize = opt->xc->renormalize;
 	ll_opts.extra_marker_size = extra_marker_size;
-	ll_opts.xdl_opts = opt->xdl_opts;
+	ll_opts.xdl_opts = opt->xc->xdl_opts;
 
 	if (opt->priv->call_depth) {
 		ll_opts.virtual_ancestor = 1;
 		ll_opts.variant = 0;
 	} else {
-		switch (opt->recursive_variant) {
+		switch (opt->xc->recursive_variant) {
 		case MERGE_VARIANT_OURS:
 			ll_opts.variant = XDL_MERGE_FAVOR_OURS;
 			break;
@@ -1817,29 +1817,35 @@ static int merge_3way(struct merge_options *opt,
 
 	assert(pathnames[0] && pathnames[1] && pathnames[2] && opt->ancestor);
 	if (pathnames[0] == pathnames[1] && pathnames[1] == pathnames[2]) {
-		base  = mkpathdup("%s", opt->ancestor);
-		name1 = mkpathdup("%s", opt->branch1);
-		name2 = mkpathdup("%s", opt->branch2);
+		ll_opts.labels[XMP_LABEL_ANCESTOR] =
+					tofree[0] =	mkpathdup("%s", opt->ancestor),
+		ll_opts.labels[XMP_LABEL_HEAD] =
+					tofree[1] =	mkpathdup("%s", opt->branch1);
+		ll_opts.labels[XMP_LABEL_BRANCH] =
+					tofree[2] =	mkpathdup("%s", opt->branch2);
 	} else {
-		base  = mkpathdup("%s:%s", opt->ancestor, pathnames[0]);
-		name1 = mkpathdup("%s:%s", opt->branch1,  pathnames[1]);
-		name2 = mkpathdup("%s:%s", opt->branch2,  pathnames[2]);
+		ll_opts.labels[XMP_LABEL_ANCESTOR] =
+					tofree[0] =	mkpathdup("%s:%s", opt->ancestor, pathnames[0]);
+		ll_opts.labels[XMP_LABEL_HEAD] =
+					tofree[1] =	mkpathdup("%s:%s", opt->branch1,  pathnames[1]);
+		ll_opts.labels[XMP_LABEL_BRANCH] =
+					tofree[2] =	mkpathdup("%s:%s", opt->branch2,  pathnames[2]);
 	}
 	read_mmblob_deprecated(&orig, o);
 	read_mmblob_deprecated(&src1, a);
 	read_mmblob_deprecated(&src2, b);
 
-	merge_status = ll_merge(result_buf, path, &orig, base,
-				&src1, name1, &src2, name2,
+	merge_status = ll_merge(result_buf, path, &orig,
+				&src1, &src2,
 				&opt->priv->attr_index, &ll_opts);
-	if (merge_status == LL_MERGE_BINARY_CONFLICT)
+	if (merge_status >= LL_MERGE_BINARY_CONFLICT)
 		path_msg(opt, path, 0,
 			 "warning: Cannot merge binary files: %s (%s vs. %s)",
-			 path, name1, name2);
+			 path, ll_opts.labels[XMP_LABEL_HEAD],
+			 ll_opts.labels[XMP_LABEL_BRANCH]);
 
-	free(base);
-	free(name1);
-	free(name2);
+	for (int i = 0; i < ARRAY_SIZE(tofree); ++i)
+		free(tofree[i]);
 	free_mmfile(&orig);
 	free_mmfile(&src1);
 	free_mmfile(&src2);
@@ -1917,7 +1923,8 @@ static int handle_content_merge(struct merge_options *opt,
 	/* Remaining rules depend on file vs. submodule vs. symlink. */
 	else if (S_ISREG(a->mode)) {
 		mmbuffer_t result_buf;
-		int ret = 0, merge_status;
+		int ret = 0;
+		enum ll_merge_result merge_status;
 		int two_way;
 
 		/*
@@ -1932,7 +1939,7 @@ static int handle_content_merge(struct merge_options *opt,
 					  pathnames, extra_marker_size,
 					  &result_buf);
 
-		if ((merge_status < 0) || !result_buf.ptr)
+		if ((merge_status == LL_MERGE_ERROR) || !result_buf.ptr)
 			ret = err(opt, _("Failed to execute internal merge"));
 
 		if (!ret &&
@@ -1944,7 +1951,7 @@ static int handle_content_merge(struct merge_options *opt,
 		free(result_buf.ptr);
 		if (ret)
 			return -1;
-		clean &= (merge_status == 0);
+		clean &= (merge_status == LL_MERGE_OK);
 		path_msg(opt, path, 1, _("Auto-merging %s"), path);
 	} else if (S_ISGITLINK(a->mode)) {
 		int two_way = ((S_IFMT & o->mode) != (S_IFMT & a->mode));
@@ -1961,7 +1968,7 @@ static int handle_content_merge(struct merge_options *opt,
 			result->mode = o->mode;
 			oidcpy(&result->oid, &o->oid);
 		} else {
-			switch (opt->recursive_variant) {
+			switch (opt->xc->recursive_variant) {
 			case MERGE_VARIANT_NORMAL:
 				clean = 0;
 				oidcpy(&result->oid, &a->oid);
@@ -3884,7 +3891,7 @@ static void process_entry(struct merge_options *opt,
 		modify_branch = (side == 1) ? opt->branch1 : opt->branch2;
 		delete_branch = (side == 1) ? opt->branch2 : opt->branch1;
 
-		if (opt->renormalize &&
+		if (opt->xc->renormalize &&
 		    blob_unchanged(opt, &ci->stages[0], &ci->stages[side],
 				   path)) {
 			if (!ci->path_conflict) {
@@ -4108,7 +4115,7 @@ static int checkout(struct merge_options *opt,
 	unpack_opts.update = 1;
 	unpack_opts.merge = 1;
 	unpack_opts.quiet = 0; /* FIXME: sequencer might want quiet? */
-	unpack_opts.verbose_update = (opt->verbosity > 2);
+	unpack_opts.verbose_update = (opt->oc.bo.verbosity > 2);
 	unpack_opts.fn = twoway_merge;
 	unpack_opts.preserve_ignored = 0; /* FIXME: !opts->overwrite_ignore */
 	parse_tree(prev);
@@ -4347,7 +4354,7 @@ void merge_finalize(struct merge_options *opt,
 {
 	struct merge_options_internal *opti = result->priv;
 
-	if (opt->renormalize)
+	if (opt->xc->renormalize)
 		git_attr_set_direction(GIT_ATTR_CHECKIN);
 	assert(opt->priv == NULL);
 
@@ -4409,9 +4416,9 @@ static void merge_start(struct merge_options *opt, struct merge_ort_result *resu
 	assert(opt->rename_score >= 0 && opt->rename_score <= MAX_SCORE);
 	assert(opt->show_rename_progress >= 0 && opt->show_rename_progress <= 1);
 
-	assert(opt->xdl_opts >= 0);
-	assert(opt->recursive_variant >= MERGE_VARIANT_NORMAL &&
-	       opt->recursive_variant <= MERGE_VARIANT_THEIRS);
+	assert(opt->xc->xdl_opts >= 0);
+	assert(opt->xc->recursive_variant >= MERGE_VARIANT_NORMAL &&
+	       opt->xc->recursive_variant <= MERGE_VARIANT_THEIRS);
 
 	if (opt->msg_header_prefix)
 		assert(opt->record_conflict_msgs_as_headers);
@@ -4423,9 +4430,9 @@ static void merge_start(struct merge_options *opt, struct merge_ort_result *resu
 	 */
 	assert(opt->detect_renames >= -1 &&
 	       opt->detect_renames <= DIFF_DETECT_COPY);
-	assert(opt->verbosity >= 0 && opt->verbosity <= 5);
-	assert(opt->buffer_output <= 2);
-	assert(opt->obuf.len == 0);
+	assert(opt->oc.bo.verbosity >= 0 && opt->oc.bo.verbosity <= 5);
+	assert(opt->oc.bo.buffer_output <= 2);
+	assert(opt->oc.bo.obuf.len == 0);
 
 	assert(opt->priv == NULL);
 	if (result->_properly_initialized != 0 &&
@@ -4447,10 +4454,10 @@ static void merge_start(struct merge_options *opt, struct merge_ort_result *resu
 	trace2_region_leave("merge", "sanity checks", opt->repo);
 
 	/* Default to histogram diff.  Actually, just hardcode it...for now. */
-	opt->xdl_opts = DIFF_WITH_ALG(opt, HISTOGRAM_DIFF);
+	opt->xc->xdl_opts = DIFF_WITH_ALG(opt->xc, HISTOGRAM_DIFF);
 
 	/* Handle attr direction stuff for renormalization */
-	if (opt->renormalize)
+	if (opt->xc->renormalize)
 		git_attr_set_direction(GIT_ATTR_CHECKOUT);
 
 	/* Initialization of opt->priv, our internal merge data */
@@ -4577,11 +4584,11 @@ static void merge_ort_nonrecursive_internal(struct merge_options *opt,
 {
 	struct object_id working_tree_oid;
 
-	if (opt->subtree_shift) {
+	if (opt->xc->subtree_shift) {
 		side2 = shift_tree_object(opt->repo, side1, side2,
-					  opt->subtree_shift);
+					  opt->xc->subtree_shift);
 		merge_base = shift_tree_object(opt->repo, side1, merge_base,
-					       opt->subtree_shift);
+					       opt->xc->subtree_shift);
 	}
 
 redo:
