@@ -344,14 +344,19 @@ static int ll_merge_in_worktree(struct notes_merge_options *o,
 	mmbuffer_t result_buf;
 	mmfile_t base, local, remote;
 	enum ll_merge_result status;
+	struct ll_merge_options ll_opts = { .labels = {
+		NULL,
+		o->local_ref,
+		o->remote_ref,
+	}};
 
 	read_mmblob_deprecated(&base, &p->base);
 	read_mmblob_deprecated(&local, &p->local);
 	read_mmblob_deprecated(&remote, &p->remote);
 
-	status = ll_merge(&result_buf, oid_to_hex(&p->obj), &base, NULL,
-			  &local, o->local_ref, &remote, o->remote_ref,
-			  o->repo->index, NULL);
+	status = ll_merge(&result_buf, oid_to_hex(&p->obj), &base,
+			  &local, &remote,
+			  o->repo->index, &ll_opts);
 
 	free_mmfile(&base);
 	free_mmfile(&local);

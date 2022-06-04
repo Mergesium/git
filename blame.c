@@ -11,6 +11,7 @@
 #include "commit-slab.h"
 #include "bloom.h"
 #include "commit-graph.h"
+#include "merge.h"
 
 define_commit_slab(blame_suspects, struct blame_origin *);
 static struct blame_suspects blame_suspects;
@@ -116,43 +117,6 @@ static void verify_working_tree_path(struct repository *r,
 		; /* path is in the index, unmerged */
 	else
 		die("no such path '%s' in HEAD", path);
-}
-
-static struct commit_list **append_parent(struct repository *r,
-					  struct commit_list **tail,
-					  const struct object_id *oid)
-{
-	struct commit *parent;
-
-	parent = lookup_commit_reference(r, oid);
-	if (!parent)
-		die("no such commit %s", oid_to_hex(oid));
-	return &commit_list_insert(parent, tail)->next;
-}
-
-static void append_merge_parents(struct repository *r,
-				 struct commit_list **tail)
-{
-	int merge_head;
-	struct strbuf line = STRBUF_INIT;
-
-	merge_head = open(git_path_merge_head(r), O_RDONLY);
-	if (merge_head < 0) {
-		if (errno == ENOENT)
-			return;
-		die("cannot open '%s' for reading",
-		    git_path_merge_head(r));
-	}
-
-	while (!strbuf_getwholeline_fd(&line, merge_head, '\n')) {
-		struct object_id oid;
-		if (get_oid_hex(line.buf, &oid))
-			die("unknown line in '%s': %s",
-			    git_path_merge_head(r), line.buf);
-		tail = append_parent(r, tail, &oid);
-	}
-	close(merge_head);
-	strbuf_release(&line);
 }
 
 /*

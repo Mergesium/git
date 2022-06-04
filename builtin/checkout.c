@@ -13,6 +13,7 @@
 #include "ll-merge.h"
 #include "lockfile.h"
 #include "merge-recursive.h"
+#include "merge.h"
 #include "object-store.h"
 #include "parse-options.h"
 #include "refs.h"
@@ -272,7 +273,11 @@ static int checkout_merged(int pos, const struct checkout *state,
 	mmbuffer_t result_buf;
 	struct object_id threeway[CE_INDEX_MAXSTAGES-1];
 	unsigned mode = 0;
-	struct ll_merge_options ll_opts;
+	struct ll_merge_options ll_opts = { .labels = {
+		"base",
+		"ours",
+		"theirs",
+	}};
 	int renormalize = 0;
 
 	memset(threeway, 0, sizeof(threeway));
@@ -295,11 +300,10 @@ static int checkout_merged(int pos, const struct checkout *state,
 	read_mmblob_deprecated(&ours, &threeway[CE_STAGE_HEAD - 1]);
 	read_mmblob_deprecated(&theirs, &threeway[CE_STAGE_BRANCH - 1]);
 
-	memset(&ll_opts, 0, sizeof(ll_opts));
 	git_config_get_bool("merge.renormalize", &renormalize);
 	ll_opts.renormalize = renormalize;
-	merge_status = ll_merge(&result_buf, path, &ancestor, "base",
-				&ours, "ours", &theirs, "theirs",
+	merge_status = ll_merge(&result_buf, path, &ancestor,
+				&ours, &theirs,
 				state->istate, &ll_opts);
 	free_mmfile(&ancestor);
 	free_mmfile(&ours);
@@ -307,7 +311,7 @@ static int checkout_merged(int pos, const struct checkout *state,
 	if (merge_status == LL_MERGE_BINARY_CONFLICT)
 		warning("Cannot merge binary files: %s (%s vs. %s)",
 			path, "ours", "theirs");
-	if (merge_status < 0 || !result_buf.ptr) {
+	if (merge_status == LL_MERGE_ERROR || !result_buf.ptr) {
 		free(result_buf.ptr);
 		return error(_("path '%s': cannot merge"), path);
 	}
@@ -809,7 +813,9 @@ static int merge_working_tree(const struct checkout_opts *opts,
 			 */
 			struct tree *work;
 			struct tree *old_tree;
-			struct merge_options o;
+			struct merge_options_common oc = MERGE_OPTIONS_COMMON_INIT;
+			struct merge_xopts_common xc = MERGE_XOPTS_COMMON_INIT;
+			struct merge_options o = MERGE_RECURSIVE_OPTIONS_INIT_P;
 			struct strbuf sb = STRBUF_INIT;
 			struct strbuf old_commit_shortname = STRBUF_INIT;
 
@@ -843,8 +849,10 @@ static int merge_working_tree(const struct checkout_opts *opts,
 			 */
 
 			add_files_to_cache(NULL, NULL, 0);
-			init_merge_options(&o, the_repository);
-			o.verbosity = 0;
+			merge_options_common_config(&oc);
+			oc.bo.verbosity = 0;
+			init_merge_recursive_options(&o, &oc, &xc);
+			o.xc = &xc;
 			work = write_in_core_index_as_tree(the_repository);
 
 			ret = reset_tree(new_tree,
@@ -861,7 +869,7 @@ static int merge_working_tree(const struct checkout_opts *opts,
 			}
 			o.branch1 = new_branch_info->name;
 			o.branch2 = "local";
-			ret = merge_trees(&o,
+			ret = merge_recursive_trees(&o,
 					  new_tree,
 					  work,
 					  old_tree);
@@ -870,7 +878,7 @@ static int merge_working_tree(const struct checkout_opts *opts,
 			ret = reset_tree(new_tree,
 					 opts, 0,
 					 writeout_error, new_branch_info);
-			strbuf_release(&o.obuf);
+			strbuf_release(&o.oc.bo.obuf);
 			strbuf_release(&old_commit_shortname);
 			if (ret)
 				return ret;

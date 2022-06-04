@@ -96,6 +96,12 @@ static inline int repo_parse_commit_no_graph(struct repository *r,
 	return repo_parse_commit_internal(r, commit, 0, 0);
 }
 
+static inline int same_commit(struct commit *a, struct commit *b)
+{
+	assert((oideq(&a->object.oid, &b->object.oid) && a == b) || a != b);
+	return oideq(&a->object.oid, &b->object.oid);
+}
+
 #ifndef NO_THE_REPOSITORY_COMPATIBILITY_MACROS
 #define parse_commit_internal(item, quiet, use) repo_parse_commit_internal(the_repository, item, quiet, use)
 #define parse_commit(item) repo_parse_commit(the_repository, item)

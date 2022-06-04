@@ -7,6 +7,7 @@
 #include "cache-tree.h"
 #include "unpack-trees.h"
 #include "merge-recursive.h"
+#include "merge.h"
 #include "strvec.h"
 #include "run-command.h"
 #include "dir.h"
@@ -527,7 +528,9 @@ static int do_apply_stash(const char *prefix, struct stash_info *info,
 {
 	int ret;
 	int has_index = index;
-	struct merge_options o;
+	struct merge_options_common oc = MERGE_OPTIONS_COMMON_INIT;
+	struct merge_xopts_common xc = MERGE_XOPTS_COMMON_INIT;
+	struct merge_options o = MERGE_RECURSIVE_OPTIONS_INIT_P;
 	struct object_id c_tree;
 	struct object_id index_tree;
 	struct commit *result;
@@ -599,7 +602,11 @@ static int do_apply_stash(const char *prefix, struct stash_info *info,
 		}
 	}
 
-	init_merge_options(&o, the_repository);
+	merge_options_common_config(&oc);
+	if (quiet)
+		oc.bo.verbosity = 0;
+
+	init_merge_recursive_options(&o, &oc, &xc);
 
 	o.branch2 = "Stashed changes";
 
@@ -608,10 +615,7 @@ static int do_apply_stash(const char *prefix, struct stash_info *info,
 	else
 		o.branch1 = "Updated upstream";
 
-	if (quiet)
-		o.verbosity = 0;
-
-	if (o.verbosity >= 3)
+	if (o.oc.bo.verbosity >= 3)
 		printf_ln(_("Merging %s with %s"), o.branch1, o.branch2);
 
 	bases[0] = &info->b_tree;

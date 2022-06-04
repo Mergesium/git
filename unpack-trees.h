@@ -5,6 +5,7 @@
 #include "strvec.h"
 #include "string-list.h"
 #include "tree-walk.h"
+#include "ll-merge.h"
 
 #define MAX_UNPACK_TREES MAX_TRAVERSE_TREES
 
@@ -95,6 +96,11 @@ struct unpack_trees_options {
 	struct index_state *src_index;
 	struct index_state result;
 
+	/* unpacking merge strategies can output low-level status to the
+	 * merge builtin.
+	 */
+	enum ll_merge_result merge_status;
+
 	struct pattern_list *pl; /* for internal use */
 	struct dir_struct *dir; /* for internal use only */
 	struct checkout_metadata meta;
@@ -128,6 +134,8 @@ static inline int merged_entry(const struct cache_entry *ce,
 int deleted_entry(const struct cache_entry *ce,
 			 const struct cache_entry *old,
 			 struct unpack_trees_options *o);
+int reject_merge(const struct cache_entry *ce,
+			struct unpack_trees_options *o);
 
 int threeway_merge(const struct cache_entry * const *stages,
 		   struct unpack_trees_options *o);

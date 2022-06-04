@@ -25,6 +25,7 @@
 #include "sequencer.h"
 #include "revision.h"
 #include "merge-recursive.h"
+#include "merge.h"
 #include "log-tree.h"
 #include "notes-utils.h"
 #include "rerere.h"
@@ -1550,7 +1551,9 @@ static int fall_back_threeway(const struct am_state *state, const char *index_pa
 {
 	struct object_id orig_tree, their_tree, our_tree;
 	const struct object_id *bases[1] = { &orig_tree };
-	struct merge_options o;
+	struct merge_options_common oc = MERGE_OPTIONS_COMMON_INIT;
+	struct merge_xopts_common xc = MERGE_XOPTS_COMMON_INIT;
+	struct merge_options o = MERGE_RECURSIVE_OPTIONS_INIT_P;
 	struct commit *result;
 	char *their_tree_name;
 
@@ -1604,15 +1607,17 @@ static int fall_back_threeway(const struct am_state *state, const char *index_pa
 	 * changes.
 	 */
 
-	init_merge_options(&o, the_repository);
+	merge_options_common_config(&oc);
+	if (state->quiet)
+		oc.bo.verbosity = 0;
+
+	init_merge_recursive_options(&o, &oc, &xc);
+	o.xc = &xc;
 
 	o.branch1 = "HEAD";
 	their_tree_name = xstrfmt("%.*s", linelen(state->msg), state->msg);
 	o.branch2 = their_tree_name;
 	o.detect_directory_renames = MERGE_DIRECTORY_RENAMES_NONE;
-
-	if (state->quiet)
-		o.verbosity = 0;
 
 	if (merge_recursive_generic(&o, &our_tree, &their_tree, 1, bases, &result)) {
 		repo_rerere(the_repository, state->allow_rerere_autoupdate);
