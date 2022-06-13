@@ -306,6 +306,12 @@ static inline void strbuf_addstr(struct strbuf *sb, const char *s)
 }
 
 /**
+ * Add a constant char[] to the buffer, like strbuf_addstr, but avoiding
+ * the strlen() call completely.
+ *
+ */
+#define strbuf_addcstr(sb, s) strbuf_add((sb), (s), ARRAY_SIZE((s))-1)
+/**
  * Copy the contents of another buffer at the end of the current one.
  */
 void strbuf_addbuf(struct strbuf *sb, const struct strbuf *sb2);
