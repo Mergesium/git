@@ -302,7 +302,6 @@ int write_archive_entries(struct archiver_args *args,
 	if (!args->worktree_attributes) {
 		memset(&opts, 0, sizeof(opts));
 		opts.index_only = 1;
-		opts.head_idx = -1;
 		opts.src_index = args->repo->index;
 		opts.dst_index = args->repo->index;
 		opts.fn = oneway_merge;

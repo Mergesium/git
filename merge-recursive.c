@@ -423,7 +423,6 @@ static int unpack_trees_start(struct merge_options *opt,
 		opt->priv->unpack_opts.preserve_ignored = 0;
 	}
 	opt->priv->unpack_opts.merge = 1;
-	opt->priv->unpack_opts.head_idx = 2;
 	opt->priv->unpack_opts.fn = threeway_merge;
 	opt->priv->unpack_opts.src_index = opt->repo->index;
 	opt->priv->unpack_opts.dst_index = &tmp_index;

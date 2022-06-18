@@ -676,7 +676,6 @@ static int read_tree_trivial(struct object_id *common, struct object_id *head,
 	struct unpack_trees_options opts;
 
 	memset(&opts, 0, sizeof(opts));
-	opts.head_idx = 2;
 	opts.src_index = &the_index;
 	opts.dst_index = &the_index;
 	opts.update = 1;

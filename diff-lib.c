@@ -164,7 +164,7 @@ int run_diff_files(struct rev_info *revs, unsigned int option)
 				 * stage #3 (theirs) is the second.
 				 */
 				stage = ce_stage(nce);
-				if (2 <= stage) {
+				if (stage >= 2 && stage <= CE_STAGE_LAST_BRANCH) {
 					int mode = nce->ce_mode;
 					num_compare_stages++;
 					oidcpy(&dpath->parent[stage - 2].oid,
@@ -533,11 +533,11 @@ static int diff_cache(struct rev_info *revs,
 		return error("bad tree object %s",
 			     tree_name ? tree_name : oid_to_hex(tree_oid));
 	memset(&opts, 0, sizeof(opts));
-	opts.head_idx = 1;
 	opts.index_only = cached;
 	opts.diff_index_cached = (cached &&
 				  !revs->diffopt.flags.find_copies_harder);
 	opts.merge = 1;
+	opts.single_unmerged = 1;
 	opts.fn = oneway_diff;
 	opts.unpack_data = revs;
 	opts.src_index = revs->diffopt.repo->index;

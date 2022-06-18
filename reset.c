@@ -121,7 +121,6 @@ int reset_head(struct repository *r, const struct reset_head_opts *opts)
 
 	action = reset_hard ? "reset" : "checkout";
 	setup_unpack_trees_porcelain(&unpack_tree_opts, action);
-	unpack_tree_opts.head_idx = 1;
 	unpack_tree_opts.src_index = r->index;
 	unpack_tree_opts.dst_index = r->index;
 	unpack_tree_opts.fn = reset_hard ? oneway_merge : twoway_merge;

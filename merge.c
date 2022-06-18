@@ -81,7 +81,6 @@ int checkout_fast_forward(struct repository *r,
 	memset(&opts, 0, sizeof(opts));
 	opts.preserve_ignored = !overwrite_ignore;
 
-	opts.head_idx = 1;
 	opts.src_index = r->index;
 	opts.dst_index = r->index;
 	opts.update = 1;

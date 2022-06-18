@@ -1925,13 +1925,15 @@ static enum get_oid_result get_oid_with_context_1(struct repository *repo,
 			commit_list_sort_by_date(&list);
 			return get_oid_oneline(repo, name + 2, oid, list);
 		}
-		if (namelen < 3 ||
-		    name[2] != ':' ||
-		    name[1] < '0' || '3' < name[1])
+		errno = 0;
+		stage = strtoul(name+1, (char **)&cp, 10);
+		if (errno || *cp != ':' || stage >= CE_INDEX_MAXSTAGES || stage<-1) {
 			cp = name + 1;
-		else {
-			stage = name[1] - '0';
-			cp = name + 3;
+			stage = 0;
+		} else {
+			if (stage == -1)
+				stage = CE_STAGE_CONFLICTED;
+			cp++;
 		}
 		new_path = resolve_relative_path(repo, cp);
 		if (!new_path) {

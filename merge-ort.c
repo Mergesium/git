@@ -4091,7 +4091,6 @@ static int checkout(struct merge_options *opt,
 	struct unpack_trees_options unpack_opts;
 
 	memset(&unpack_opts, 0, sizeof(unpack_opts));
-	unpack_opts.head_idx = -1;
 	unpack_opts.src_index = opt->repo->index;
 	unpack_opts.dst_index = opt->repo->index;
 
