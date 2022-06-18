@@ -17,6 +17,8 @@
 #include "diffcore.h"
 #include "exec-cmd.h"
 #include "reflog.h"
+#include "merge.h"
+#include "wt-status.h"
 
 #define INCLUDE_ALL_FILES 2
 
@@ -126,6 +128,7 @@ static void assert_stash_like(struct stash_info *info, const char *revision)
 	if (get_oidf(&info->b_commit, "%s^1", revision) ||
 	    get_oidf(&info->w_tree, "%s:", revision) ||
 	    get_oidf(&info->b_tree, "%s^1:", revision) ||
+	    get_oidf(&info->i_commit, "%s^2", revision) ||
 	    get_oidf(&info->i_tree, "%s^2:", revision))
 		die(_("'%s' is not a stash-like commit"), revision);
 }
@@ -230,19 +233,20 @@ static int clear_stash(int argc, const char **argv, const char *prefix)
 	return do_clear_stash();
 }
 
-static int reset_tree(struct object_id *i_tree, int update, int reset)
+static int reset_tree(struct object_id *i_tree, int update, int dont_save_index)
 {
 	int nr_trees = 1;
 	struct unpack_trees_options opts;
-	struct tree_desc t[MAX_UNPACK_TREES];
+	struct tree_desc t[1];
 	struct tree *tree;
 	struct lock_file lock_file = LOCK_INIT;
 
 	read_cache_preload(NULL);
-	if (refresh_cache(REFRESH_QUIET))
+	if (refresh_cache(REFRESH_QUIET | REFRESH_UNMERGED))
 		return -1;
 
-	hold_locked_index(&lock_file, LOCK_DIE_ON_ERROR);
+	if (!dont_save_index)
+		hold_locked_index(&lock_file, LOCK_DIE_ON_ERROR);
 
 	memset(&opts, 0, sizeof(opts));
 
@@ -255,16 +259,21 @@ static int reset_tree(struct object_id *i_tree, int update, int reset)
 	opts.src_index = &the_index;
 	opts.dst_index = &the_index;
 	opts.merge = 1;
-	opts.reset = reset ? UNPACK_RESET_PROTECT_UNTRACKED : 0;
 	opts.update = update;
 	if (update)
 		opts.preserve_ignored = 0; /* FIXME: !overwrite_ignore */
+
+//	opts.update = 1;
+//	opts.preserve_ignored = 0; /* FIXME: !overwrite_ignore */
+	opts.skip_unmerged = 0;
+	opts.single_unmerged = 0;
+
 	opts.fn = oneway_merge;
 
 	if (unpack_trees(nr_trees, t, &opts))
 		return -1;
 
-	if (write_locked_index(&the_index, &lock_file, COMMIT_LOCK))
+	if (!dont_save_index && write_locked_index(&the_index, &lock_file, COMMIT_LOCK))
 		return error(_("unable to write new index file"));
 
 	return 0;
@@ -488,6 +497,31 @@ static void unstage_changes_unless_new(struct object_id *orig_tree)
 		die(_("Unable to write index."));
 }
 
+static void restore_merge_state(struct stash_info *info,
+			struct commit *i_commit)
+{
+	unsigned long size = 0;
+	const char *buf = repo_get_commit_buffer(the_repository, i_commit, &size);
+	const char *i_body;
+	int off = find_commit_subject(buf, &i_body);
+	struct strbuf merge_msg = STRBUF_INIT;
+	struct commit_list *replaced_heads;
+	const struct merge_options_common oc = {
+		.fast_forward = FF_ALLOW,
+		.allow_unrelated_histories = 0,
+		.merge_msg = &merge_msg,
+	};
+	struct merge_xopts_common xc = MERGE_XOPTS_COMMON_INIT;
+	if (off) {
+		const char *next = skip_blank_lines(i_body + commit_subject_length(i_body));
+		if (next) {
+			strbuf_add(&merge_msg, next, size - (next-buf));
+		}
+	}
+	replaced_heads = write_merge_state(&oc, &xc, i_commit->parents->next, 0);
+	free_commit_list(replaced_heads);
+}
+
 static int do_apply_stash(const char *prefix, struct stash_info *info,
 			  int index, int quiet)
 {
@@ -505,6 +539,35 @@ static int do_apply_stash(const char *prefix, struct stash_info *info,
 
 	if (write_cache_as_tree(&c_tree, 0, NULL))
 		return error(_("cannot apply a stash in the middle of a merge"));
+
+	struct commit *i_commit = lookup_commit(the_repository, &info->i_commit);
+	if (i_commit) {
+		parse_commit_or_die(i_commit);
+		if (i_commit->parents->next) {
+
+			/* Applying a stashed merge */
+			struct object_id head = {0};
+			get_oid("HEAD", &head);
+			if (!oideq(&head, &info->b_commit))
+				return error(_("merge stash can only be applied onto clean commit %s"),
+					find_unique_abbrev(&info->b_commit,
+					     DEFAULT_ABBREV));
+
+			assert(i_commit->maybe_tree);
+
+			discard_cache();
+			read_cache();
+			if (reset_tree(&info->w_tree, 1, 1)) {
+				ret = -1;
+			} else if (reset_tree(&info->i_tree, 0, 0)) {
+					ret = -1;
+			} else {
+				restore_merge_state(info, i_commit);
+				ret = 0;
+			}
+			goto restore_untracked;
+		}
+	}
 
 	if (index) {
 		if (oideq(&info->b_tree, &info->i_tree) ||
@@ -538,11 +601,12 @@ static int do_apply_stash(const char *prefix, struct stash_info *info,
 
 	init_merge_options(&o, the_repository);
 
-	o.branch1 = "Updated upstream";
 	o.branch2 = "Stashed changes";
 
 	if (oideq(&info->b_tree, &c_tree))
 		o.branch1 = "Version stash was based on";
+	else
+		o.branch1 = "Updated upstream";
 
 	if (quiet)
 		o.verbosity = 0;
@@ -739,7 +803,11 @@ static int branch_stash(int argc, const char **argv, const char *prefix)
 	strvec_pushl(&cp.args, "checkout", "-b", NULL);
 	strvec_push(&cp.args, branch);
 	strvec_push(&cp.args, oid_to_hex(&info.b_commit));
+fprintf(stderr, "\n\n checkout  %s\n\n", oid_to_hex(&info.b_commit));
 	ret = run_command(&cp);
+
+// fprintf(stderr, "\n\n return %i\n\n", ret);
+
 	if (!ret)
 		ret = do_apply_stash(prefix, &info, 1, 0);
 	if (!ret && info.is_stash_ref)
@@ -1121,7 +1189,6 @@ static int stash_staged(struct stash_info *info, struct strbuf *out_patch,
 	int ret = 0;
 	struct child_process cp_diff_tree = CHILD_PROCESS_INIT;
 	struct index_state istate = { NULL };
-
 	if (write_index_as_tree(&info->w_tree, &istate, the_repository->index_file,
 				0, NULL)) {
 		ret = -1;
@@ -1288,11 +1355,12 @@ static int do_create_stash(const struct pathspec *ps, struct strbuf *stash_msg_b
 	struct strbuf msg = STRBUF_INIT;
 	struct strbuf commit_tree_label = STRBUF_INIT;
 	struct strbuf untracked_files = STRBUF_INIT;
+	static enum commit_whence whence;
 
 	prepare_fallback_ident("git stash", "git@stash");
 
 	read_cache_preload(NULL);
-	if (refresh_and_write_cache(REFRESH_QUIET, 0, 0) < 0) {
+	if (refresh_and_write_cache(REFRESH_QUIET | REFRESH_UNMERGED, 0, 0) < 0) {
 		ret = -1;
 		goto done;
 	}
@@ -1312,6 +1380,8 @@ static int do_create_stash(const struct pathspec *ps, struct strbuf *stash_msg_b
 		goto done;
 	}
 
+	whence = determine_whence(NULL);
+	int cache_save_flags;
 	branch_ref = resolve_ref_unsafe("HEAD", 0, NULL, &flags);
 	if (flags & REF_ISSYMREF)
 		skip_prefix(branch_ref, "refs/heads/", &branch_name);
@@ -1322,7 +1392,24 @@ static int do_create_stash(const struct pathspec *ps, struct strbuf *stash_msg_b
 
 	strbuf_addf(&commit_tree_label, "index on %s\n", msg.buf);
 	commit_list_insert(head_commit, &parents);
-	if (write_cache_as_tree(&info->i_tree, 0, NULL) ||
+	struct commit_list **parents_tail = &parents->next;
+	switch(whence) {
+		case FROM_MERGE: cache_save_flags = WRITE_TREE_UNMERGED_OK;
+			append_merge_parents(the_repository, parents_tail);
+			strbuf_addch(&commit_tree_label, '\n');
+			strbuf_read_file(&commit_tree_label,
+				git_path_merge_msg(the_repository), 0);
+			break;
+		case FROM_COMMIT: cache_save_flags = 0;
+			break;
+		default:
+				if (!quiet)
+					fprintf_ln(stderr, _("Cannot stash this state"));
+				ret = -1;
+				goto done;
+			break;
+	}
+	if (write_cache_as_tree(&info->i_tree, cache_save_flags, NULL) ||
 	    commit_tree(commit_tree_label.buf, commit_tree_label.len,
 			&info->i_tree, parents, &info->i_commit, NULL, NULL)) {
 		if (!quiet)
@@ -1479,7 +1566,7 @@ static int do_push_stash(const struct pathspec *ps, const char *stash_msg, int q
 		free(ps_matched);
 	}
 
-	if (refresh_and_write_cache(REFRESH_QUIET, 0, 0)) {
+	if (refresh_and_write_cache(REFRESH_QUIET | REFRESH_UNMERGED, 0, 0)) {
 		ret = -1;
 		goto done;
 	}
