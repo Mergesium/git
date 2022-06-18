@@ -57,7 +57,7 @@ test_apply_with_3way () {
 	git reset --hard &&
 	git checkout main^0 &&
 	test_must_fail git merge --no-commit side &&
-	git ls-files -s >expect.ls &&
+	git ls-files -s | egrep -v "100644 [[:xdigit:]]+ 63" >expect.ls &&
 	print_sanitized_conflicted_diff >expect.diff &&
 
 	# should fail to apply
@@ -126,7 +126,7 @@ test_expect_success 'apply -3 with add/add conflict setup' '
 
 	git checkout adder^0 &&
 	test_must_fail git merge --no-commit another &&
-	git ls-files -s >expect.ls &&
+	git ls-files -s | egrep -v "100644 [[:xdigit:]]+ 63" >expect.ls &&
 	print_sanitized_conflicted_diff >expect.diff
 '
 
@@ -213,7 +213,7 @@ test_expect_success 'apply with --3way --cached and conflicts' '
 	git reset --hard &&
 	git checkout main^0 &&
 	test_must_fail git merge --no-commit side &&
-	git ls-files -s >expect.ls &&
+	git ls-files -s | egrep -v "100644 [[:xdigit:]]+ 63" >expect.ls &&
 
 	# should fail to apply
 	git reset --hard &&

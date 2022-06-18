@@ -341,9 +341,11 @@ test_expect_success 'merge --rerere-autoupdate' '
 test_expect_success 'merge --no-rerere-autoupdate' '
 	headblob=$(git rev-parse version2:file3) &&
 	mergeblob=$(git rev-parse fifth:file3) &&
+	conflictblob=0aaafe4b3a7677b1d5a645344b2a972961590698 &&
 	cat >expected <<-EOF &&
 	100644 $headblob 2	file3
 	100644 $mergeblob 3	file3
+	100644 $conflictblob 63	file3
 	EOF
 
 	git config rerere.autoupdate true &&
@@ -357,9 +359,11 @@ test_expect_success 'merge --no-rerere-autoupdate' '
 test_expect_success 'set up an unresolved merge' '
 	headblob=$(git rev-parse version2:file3) &&
 	mergeblob=$(git rev-parse fifth:file3) &&
+	conflictblob=0aaafe4b3a7677b1d5a645344b2a972961590698 &&
 	cat >expected.unresolved <<-EOF &&
 	100644 $headblob 2	file3
 	100644 $mergeblob 3	file3
+	100644 $conflictblob 63	file3
 	EOF
 
 	test_might_fail git config --unset rerere.autoupdate &&

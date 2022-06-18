@@ -279,9 +279,9 @@ test_expect_success '1d: Directory renames cause a rename/rename(2to1) conflict'
 		test_i18ngrep "CONFLICT (\(.*\)/\1)" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 8 out &&
+		test_line_count = 9 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -730,9 +730,9 @@ test_expect_success '3b: Avoid implicit rename if involved as source on current 
 		test_i18ngrep ! CONFLICT.*rename/rename.*y/d out &&
 
 		git ls-files -s >out &&
-		test_line_count = 5 out &&
+		test_line_count = 8 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 6 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1016,9 +1016,9 @@ test_expect_success '5b: Rename/delete in order to get add/add/add conflict' '
 		test_i18ngrep "CONFLICT (add/add).* y/d" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 5 out &&
+		test_line_count = 6 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1098,9 +1098,9 @@ test_expect_success '5c: Transitive rename would cause rename/rename/rename/add/
 		test_i18ngrep "CONFLICT (add/add).* y/d" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 9 out &&
+		test_line_count = 13 out &&
 		git ls-files -u >out &&
-		test_line_count = 6 out &&
+		test_line_count = 10 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1283,9 +1283,9 @@ test_expect_success '6a: Tricky rename/delete' '
 		if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 		then
 			git ls-files -s >out &&
-			test_line_count = 3 out &&
+			test_line_count = 4 out &&
 			git ls-files -u >out &&
-			test_line_count = 2 out &&
+			test_line_count = 3 out &&
 			git ls-files -o >out &&
 			test_line_count = 1 out &&
 
@@ -1744,9 +1744,9 @@ test_expect_success '7a: rename-dir vs. rename-dir (NOT split evenly) PLUS add-o
 		test_i18ngrep "CONFLICT (rename/rename).*z/c.*y/c.*x/c" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 7 out &&
+		test_line_count = 13 out &&
 		git ls-files -u >out &&
-		test_line_count = 6 out &&
+		test_line_count = 12 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1816,9 +1816,9 @@ test_expect_success '7b: rename/rename(2to1), but only due to transitive rename'
 		test_i18ngrep "CONFLICT (\(.*\)/\1)" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 4 out &&
+		test_line_count = 5 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1903,9 +1903,9 @@ test_expect_success '7c: rename/rename(1to...2or3); transitive rename may add co
 		test_i18ngrep "CONFLICT (rename/rename).*x/d.*w/d.*y/d" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 5 out &&
+		test_line_count = 8 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 6 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1970,9 +1970,9 @@ test_expect_success '7d: transitive rename involved in rename/delete; how is it 
 		if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 		then
 			git ls-files -s >out &&
-			test_line_count = 4 out &&
+			test_line_count = 5 out &&
 			git ls-files -u >out &&
-			test_line_count = 2 out &&
+			test_line_count = 3 out &&
 			git ls-files -o >out &&
 			test_line_count = 1 out &&
 
@@ -2333,9 +2333,9 @@ test_expect_success '8c: modify/delete or rename+modify/delete' '
 		test_i18ngrep "CONFLICT (modify/delete).* z/d" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 5 out &&
+		test_line_count = 6 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -2495,9 +2495,9 @@ test_expect_success '8e: Both sides rename, one side adds to original directory'
 		test_i18ngrep CONFLICT.*rename/rename.*z/b.*y/b.*w/b out &&
 
 		git ls-files -s >out &&
-		test_line_count = 7 out &&
+		test_line_count = 13 out &&
 		git ls-files -u >out &&
-		test_line_count = 6 out &&
+		test_line_count = 12 out &&
 		git ls-files -o >out &&
 		test_line_count = 2 out &&
 
@@ -4445,7 +4445,7 @@ test_expect_merge_algorithm failure success '12c1: Moving one directory hierarch
 		test_must_fail git -c merge.directoryRenames=true merge -s recursive B^0 &&
 
 		git ls-files -u >out &&
-		test_line_count = 12 out &&
+		test_line_count = 16 out &&
 
 		git rev-parse >actual \
 			:1:node2/node1/leaf1 \
@@ -4539,9 +4539,9 @@ test_expect_success '12c2: Moving one directory hierarchy into another w/ conten
 		test_must_fail git -c merge.directoryRenames=true merge -s recursive B^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 14 out &&
+		test_line_count = 18 out &&
 		git ls-files -u >out &&
-		test_line_count = 12 out &&
+		test_line_count = 16 out &&
 
 		git rev-parse >actual \
 			:1:node1/node2/node1/leaf1 \

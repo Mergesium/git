@@ -110,7 +110,8 @@ test_expect_success 'rebasing submodule that should conflict' '
 		cd submodule &&
 		echo "160000 $(git rev-parse HEAD^) 1	submodule" &&
 		echo "160000 $(git rev-parse HEAD^^) 2	submodule" &&
-		echo "160000 $(git rev-parse HEAD) 3	submodule"
+		echo "160000 $(git rev-parse HEAD) 3	submodule" &&
+		echo "160000 $(git rev-parse HEAD^^) 63	submodule"
 	) >expect &&
 	test_cmp expect actual
 '

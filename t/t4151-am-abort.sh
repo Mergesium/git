@@ -66,7 +66,7 @@ done
 test_expect_success 'am -3 --skip removes otherfile-4' '
 	git reset --hard initial &&
 	test_must_fail git am -3 0003-*.patch &&
-	test 3 -eq $(git ls-files -u | wc -l) &&
+	test 4 -eq $(git ls-files -u | wc -l) &&
 	test 4 = "$(cat otherfile-4)" &&
 	git am --skip &&
 	test_cmp_rev initial HEAD &&
@@ -77,7 +77,7 @@ test_expect_success 'am -3 --skip removes otherfile-4' '
 test_expect_success 'am -3 --abort removes otherfile-4' '
 	git reset --hard initial &&
 	test_must_fail git am -3 0003-*.patch &&
-	test 3 -eq $(git ls-files -u | wc -l) &&
+	test 4 -eq $(git ls-files -u | wc -l) &&
 	test 4 = "$(cat otherfile-4)" &&
 	git am --abort &&
 	test_cmp_rev initial HEAD &&
@@ -145,7 +145,7 @@ test_expect_success 'am -3 --abort on unborn branch removes applied commits' '
 	git reset &&
 	rm -f otherfile-4 otherfile-2 file-1 file-2 &&
 	test_must_fail git am -3 initial.patch 0003-*.patch &&
-	test 3 -eq $(git ls-files -u | wc -l) &&
+	test 4 -eq $(git ls-files -u | wc -l) &&
 	test 4 = "$(cat otherfile-4)" &&
 	git am --abort &&
 	test -z "$(git ls-files -u)" &&

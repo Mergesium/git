@@ -83,6 +83,7 @@ test_expect_success 'result contains a conflict' '
 	>>>>>>> G
 	EOF
 
+	conflicted_hash=$(git hash-object expect) &&
 	test_cmp expect a1
 '
 
@@ -94,6 +95,7 @@ test_expect_success 'virtual trees were processed' '
 	100644 $(test_oid idxstage1) 1	a1
 	100644 $(git rev-parse F:a1) 2	a1
 	100644 $(git rev-parse G:a1) 3	a1
+	100644 $conflicted_hash 63	a1
 	EOF
 
 	test_cmp expect out
@@ -131,9 +133,9 @@ test_expect_success 'mark rename/delete as unmerged' '
 	test_must_fail git merge delete &&
 	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 	then
-		test 2 = $(git ls-files --unmerged | wc -l)
+		test 3 = $(git ls-files --unmerged | wc -l)
 	else
-		test 1 = $(git ls-files --unmerged | wc -l)
+		test 2 = $(git ls-files --unmerged | wc -l)
 	fi &&
 	git rev-parse --verify :2:a2 &&
 	test_must_fail git rev-parse --verify :3:a2 &&
@@ -141,9 +143,9 @@ test_expect_success 'mark rename/delete as unmerged' '
 	test_must_fail git merge rename &&
 	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 	then
-		test 2 = $(git ls-files --unmerged | wc -l)
+		test 3 = $(git ls-files --unmerged | wc -l)
 	else
-		test 1 = $(git ls-files --unmerged | wc -l)
+		test 2 = $(git ls-files --unmerged | wc -l)
 	fi &&
 	test_must_fail git rev-parse --verify :2:a2 &&
 	git rev-parse --verify :3:a2

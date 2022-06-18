@@ -105,7 +105,7 @@ test_expect_success 'pull renaming branch into unrenaming one' \
 	git show-branch &&
 	test_expect_code 1 git pull --no-rebase . white &&
 	git ls-files -s &&
-	test_stdout_line_count = 3 git ls-files -u B &&
+	test_stdout_line_count = 4 git ls-files -u B &&
 	test_stdout_line_count = 1 git ls-files -s N &&
 	sed -ne "/^g/{
 	p
@@ -120,7 +120,7 @@ test_expect_success 'pull renaming branch into another renaming one' \
 	git reset --hard &&
 	git checkout red &&
 	test_expect_code 1 git pull --no-rebase . white &&
-	test_stdout_line_count = 3 git ls-files -u B &&
+	test_stdout_line_count = 4 git ls-files -u B &&
 	test_stdout_line_count = 1 git ls-files -s N &&
 	sed -ne "/^g/{
 	p
@@ -134,7 +134,7 @@ test_expect_success 'pull unrenaming branch into renaming one' \
 	git reset --hard &&
 	git show-branch &&
 	test_expect_code 1 git pull --no-rebase . main &&
-	test_stdout_line_count = 3 git ls-files -u B &&
+	test_stdout_line_count = 4 git ls-files -u B &&
 	test_stdout_line_count = 1 git ls-files -s N &&
 	sed -ne "/^g/{
 	p
@@ -148,9 +148,9 @@ test_expect_success 'pull conflicting renames' \
 	git reset --hard &&
 	git show-branch &&
 	test_expect_code 1 git pull --no-rebase . blue &&
-	test_stdout_line_count = 1 git ls-files -u A &&
-	test_stdout_line_count = 1 git ls-files -u B &&
-	test_stdout_line_count = 1 git ls-files -u C &&
+	test_stdout_line_count = 2 git ls-files -u A &&
+	test_stdout_line_count = 2 git ls-files -u B &&
+	test_stdout_line_count = 2 git ls-files -u C &&
 	test_stdout_line_count = 1 git ls-files -s N &&
 	sed -ne "/^g/{
 	p
@@ -320,8 +320,8 @@ test_expect_success 'Rename+D/F conflict; renamed file merges but dir in way' '
 		test_i18ngrep "Adding as dir~HEAD instead" output
 	fi &&
 
-	test_stdout_line_count = 3 git ls-files -u &&
-	test_stdout_line_count = 2 git ls-files -u dir/file-in-the-way &&
+	test_stdout_line_count = 4 git ls-files -u &&
+	test_stdout_line_count = 3	 git ls-files -u dir/file-in-the-way &&
 
 	test_must_fail git diff --quiet &&
 	test_must_fail git diff --cached --quiet &&
@@ -347,8 +347,8 @@ test_expect_success 'Same as previous, but merged other way' '
 		test_i18ngrep "Adding as dir~renamed-file-has-no-conflicts instead" output
 	fi &&
 
-	test_stdout_line_count = 3 git ls-files -u &&
-	test_stdout_line_count = 2 git ls-files -u dir/file-in-the-way &&
+	test_stdout_line_count = 4 git ls-files -u &&
+	test_stdout_line_count = 3 git ls-files -u dir/file-in-the-way &&
 
 	test_must_fail git diff --quiet &&
 	test_must_fail git diff --cached --quiet &&
@@ -364,8 +364,8 @@ test_expect_success 'Rename+D/F conflict; renamed file cannot merge, dir not in 
 	git checkout -q renamed-file-has-conflicts^0 &&
 	test_must_fail git merge --strategy=recursive dir-not-in-way &&
 
-	test_stdout_line_count = 3 git ls-files -u &&
-	test_stdout_line_count = 3 git ls-files -u dir &&
+	test_stdout_line_count = 4 git ls-files -u &&
+	test_stdout_line_count = 4 git ls-files -u dir &&
 
 	test_must_fail git diff --quiet &&
 	test_must_fail git diff --cached --quiet &&
@@ -399,16 +399,16 @@ test_expect_success 'Rename+D/F conflict; renamed file cannot merge and dir in t
 	git checkout -q renamed-file-has-conflicts^0 &&
 	test_must_fail git merge --strategy=recursive dir-in-way &&
 
-	test_stdout_line_count = 5 git ls-files -u &&
+	test_stdout_line_count = 6 git ls-files -u &&
 	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 	then
 		test_stdout_line_count = 3 git ls-files -u dir~HEAD
 	else
 		git ls-files -u dir >out &&
-		test 3 -eq $(grep -v file-in-the-way out | wc -l) &&
+		test 4 -eq $(grep -v file-in-the-way out | wc -l) &&
 		rm -f out
 	fi &&
-	test_stdout_line_count = 2 git ls-files -u dir/file-in-the-way &&
+	test_stdout_line_count = 3 git ls-files -u dir/file-in-the-way &&
 
 	test_must_fail git diff --quiet &&
 	test_must_fail git diff --cached --quiet &&
@@ -424,16 +424,16 @@ test_expect_success 'Same as previous, but merged other way' '
 	git checkout -q dir-in-way^0 &&
 	test_must_fail git merge --strategy=recursive renamed-file-has-conflicts &&
 
-	test_stdout_line_count = 5 git ls-files -u &&
+	test_stdout_line_count = 6 git ls-files -u &&
 	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 	then
 		test_stdout_line_count = 3 git ls-files -u dir~renamed-file-has-conflicts
 	else
 		git ls-files -u dir >out &&
-		test 3 -eq $(grep -v file-in-the-way out | wc -l) &&
+		test 4 -eq $(grep -v file-in-the-way out | wc -l) &&
 		rm -f out
 	fi &&
-	test_stdout_line_count = 2 git ls-files -u dir/file-in-the-way &&
+	test_stdout_line_count = 3 git ls-files -u dir/file-in-the-way &&
 
 	test_must_fail git diff --quiet &&
 	test_must_fail git diff --cached --quiet &&
@@ -534,9 +534,9 @@ then
 		mkdir one &&
 		test_must_fail git merge --strategy=recursive rename-two &&
 
-		test_stdout_line_count = 4 git ls-files -u &&
-		test_stdout_line_count = 2 git ls-files -u one &&
-		test_stdout_line_count = 2 git ls-files -u two &&
+		test_stdout_line_count = 6 git ls-files -u &&
+		test_stdout_line_count = 3 git ls-files -u one &&
+		test_stdout_line_count = 3 git ls-files -u two &&
 
 		test_must_fail git diff --quiet &&
 
@@ -576,9 +576,9 @@ test_expect_success 'pair rename to parent of other (D/F conflicts) w/ clean sta
 
 	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 	then
-		test_stdout_line_count = 4 git ls-files -u &&
-		test_stdout_line_count = 2 git ls-files -u one &&
-		test_stdout_line_count = 2 git ls-files -u two
+		test_stdout_line_count = 6 git ls-files -u &&
+		test_stdout_line_count = 3 git ls-files -u one &&
+		test_stdout_line_count = 3 git ls-files -u two
 	else
 		test_stdout_line_count = 2 git ls-files -u &&
 		test_stdout_line_count = 1 git ls-files -u one &&
@@ -625,11 +625,11 @@ test_expect_success 'check handling of differently renamed file with D/F conflic
 
 	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 	then
-		test_stdout_line_count = 5 git ls-files -s &&
-		test_stdout_line_count = 3 git ls-files -u &&
+		test_stdout_line_count = 6 git ls-files -s &&
+		test_stdout_line_count = 4 git ls-files -u &&
 		test_stdout_line_count = 1 git ls-files -u one~HEAD &&
 		test_stdout_line_count = 1 git ls-files -u two~second-rename &&
-		test_stdout_line_count = 1 git ls-files -u original &&
+		test_stdout_line_count = 2 git ls-files -u original &&
 		test_stdout_line_count = 0 git ls-files -o
 	else
 		test_stdout_line_count = 5 git ls-files -s &&
@@ -673,10 +673,10 @@ test_expect_success 'check handling of differently renamed file with D/F conflic
 	git checkout -q first-rename-redo^0 &&
 	test_must_fail git merge --strategy=recursive second-rename-redo &&
 
-	test_stdout_line_count = 3 git ls-files -u &&
-	test_stdout_line_count = 1 git ls-files -u one &&
-	test_stdout_line_count = 1 git ls-files -u two &&
-	test_stdout_line_count = 1 git ls-files -u original &&
+	test_stdout_line_count = 6 git ls-files -u &&
+	test_stdout_line_count = 2 git ls-files -u one &&
+	test_stdout_line_count = 2 git ls-files -u two &&
+	test_stdout_line_count = 2 git ls-files -u original &&
 	test_stdout_line_count = 0 git ls-files -o &&
 
 	test_path_is_file one &&
