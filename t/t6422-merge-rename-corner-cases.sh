@@ -478,12 +478,12 @@ test_expect_success 'handle rename-with-content-merge vs. add' '
 		test_i18ngrep "CONFLICT (.*/add)" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		# Also, make sure both unmerged entries are for "b"
 		git ls-files -u b >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -524,12 +524,12 @@ test_expect_success 'handle rename-with-content-merge vs. add, merge other way' 
 		test_i18ngrep "CONFLICT (.*/add)" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		# Also, make sure both unmerged entries are for "b"
 		git ls-files -u b >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -604,11 +604,11 @@ test_expect_success 'handle rename/rename (2to1) conflict correctly' '
 		test_i18ngrep "CONFLICT (\(.*\)/\1)" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -u c >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -673,9 +673,9 @@ test_expect_success 'merge has correct working tree contents' '
 		test_must_fail git merge -s recursive B^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 3 out &&
+		test_line_count = 6 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 6 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -828,11 +828,11 @@ test_expect_success 'rename/rename/add-dest merge still knows about conflicting 
 		test_must_fail git merge -s recursive B^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 5 out &&
+		test_line_count = 8 out &&
 		git ls-files -u b >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -u c >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -918,9 +918,9 @@ test_expect_merge_algorithm failure success 'rad-check: rename/add/delete confli
 		test_must_be_empty err &&
 
 		git ls-files -s >file_count &&
-		test_line_count = 2 file_count &&
+		test_line_count = 3 file_count &&
 		git ls-files -u >file_count &&
-		test_line_count = 2 file_count &&
+		test_line_count = 3 file_count &&
 		git ls-files -o >file_count &&
 		test_line_count = 3 file_count &&
 
@@ -992,9 +992,9 @@ test_expect_merge_algorithm failure success 'rrdd-check: rename/rename(2to1)/del
 		test_must_be_empty err &&
 
 		git ls-files -s >file_count &&
-		test_line_count = 2 file_count &&
+		test_line_count = 3 file_count &&
 		git ls-files -u >file_count &&
-		test_line_count = 2 file_count &&
+		test_line_count = 3 file_count &&
 		git ls-files -o >file_count &&
 		test_line_count = 3 file_count &&
 
@@ -1071,9 +1071,9 @@ test_expect_merge_algorithm failure success 'mod6-check: chains of rename/rename
 		test_must_be_empty err &&
 
 		git ls-files -s >file_count &&
-		test_line_count = 9 file_count &&
+		test_line_count = 15 file_count &&
 		git ls-files -u >file_count &&
-		test_line_count = 9 file_count &&
+		test_line_count = 15 file_count &&
 		git ls-files -o >file_count &&
 		test_line_count = 3 file_count &&
 
@@ -1250,9 +1250,9 @@ test_conflicts_with_adds_and_renames() {
 
 			# Make sure the index has the right number of entries
 			git ls-files -s >out &&
-			test_line_count = 3 out &&
+			test_line_count = 4 out &&
 			git ls-files -u >out &&
-			test_line_count = 2 out &&
+			test_line_count = 3 out &&
 			# Ensure we have the correct number of untracked files
 			git ls-files -o >out &&
 			test_line_count = 1 out &&
@@ -1371,9 +1371,9 @@ test_expect_success 'check nested conflicts from rename/rename(2to1)' '
 
 		# Make sure the index has the right number of entries
 		git ls-files -s >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		# Ensure we have the correct number of untracked files
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
@@ -1456,7 +1456,7 @@ test_expect_success 'rename/rename(1to2) with a binary file' '
 
 		# Make sure the index has the right number of entries
 		git ls-files -s >actual &&
-		test_line_count = 4 actual &&
+		test_line_count = 7 actual &&
 
 		git rev-parse A:orig-A B:orig-B >expect &&
 		git hash-object orig-A orig-B >actual &&

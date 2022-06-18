@@ -650,7 +650,8 @@ static void record_df_conflict_files(struct merge_options *opt,
 static int update_stages(struct merge_options *opt, const char *path,
 			 const struct diff_filespec *o,
 			 const struct diff_filespec *a,
-			 const struct diff_filespec *b)
+			 const struct diff_filespec *b,
+			 const struct diff_filespec *unresolved)
 {
 
 	/*
@@ -667,14 +668,18 @@ static int update_stages(struct merge_options *opt, const char *path,
 		if (remove_file_from_index(opt->repo->index, path))
 			return -1;
 	if (o)
-		if (add_cacheinfo(opt, o, path, 1, 0, options))
+		if (add_cacheinfo(opt, o, path, CE_STAGE_ANCESTOR, 0, options))
 			return -1;
 	if (a)
-		if (add_cacheinfo(opt, a, path, 2, 0, options))
+		if (add_cacheinfo(opt, a, path, CE_STAGE_HEAD, 0, options))
 			return -1;
 	if (b)
-		if (add_cacheinfo(opt, b, path, 3, 0, options))
+		if (add_cacheinfo(opt, b, path, CE_STAGE_BRANCH, 0, options))
 			return -1;
+	if (opt->repo->index->version >= 5) {
+		if (add_cacheinfo(opt, unresolved, path, CE_STAGE_CONFLICTED, 0, options))
+			return -1;
+	}
 	return 0;
 }
 
@@ -1450,7 +1455,7 @@ static int handle_rename_via_dir(struct merge_options *opt,
 			free(file_path);
 		if (update_stages(opt, dest->path, NULL,
 				  ren->branch == opt->branch1 ? dest : NULL,
-				  ren->branch == opt->branch1 ? NULL : dest))
+				  ren->branch == opt->branch1 ? NULL : dest, dest))
 			return -1;
 		return 0; /* not clean, but conflicted */
 	} else {
@@ -1565,7 +1570,7 @@ static int handle_rename_delete(struct merge_options *opt,
 	else
 		return update_stages(opt, dest->path, NULL,
 				     rename_branch == opt->branch1 ? dest : NULL,
-				     rename_branch == opt->branch1 ? NULL : dest);
+				     rename_branch == opt->branch1 ? NULL : dest, dest);
 }
 
 static int handle_file_collision(struct merge_options *opt,
@@ -1648,7 +1653,7 @@ static int handle_file_collision(struct merge_options *opt,
 	if (update_file(opt, mfi.clean, &mfi.blob, update_path))
 		return -1;
 	if (!mfi.clean && !opt->priv->call_depth &&
-	    update_stages(opt, collide_path, NULL, a, b))
+	    update_stages(opt, collide_path, NULL, a, b, &mfi.blob))
 		return -1;
 	free(alt_path);
 	/*
@@ -1780,7 +1785,7 @@ static int handle_rename_rename_1to2(struct merge_options *opt,
 			return -1;
 		free(new_path);
 		if (!opt->priv->call_depth &&
-		    update_stages(opt, a->path, NULL, a, NULL))
+		    update_stages(opt, a->path, NULL, a, NULL, &mfi.blob))
 			return -1;
 	}
 
@@ -1814,7 +1819,7 @@ static int handle_rename_rename_1to2(struct merge_options *opt,
 			return -1;
 		free(new_path);
 		if (!opt->priv->call_depth &&
-		    update_stages(opt, b->path, NULL, NULL, b))
+		    update_stages(opt, b->path, NULL, NULL, b, &mfi.blob))
 			return -1;
 	}
 
@@ -3152,8 +3157,8 @@ static int handle_content_merge(struct merge_file_info *mfi,
 			reason = _("submodule");
 		output(opt, 1, _("CONFLICT (%s): Merge conflict in %s"),
 				reason, path);
-		if (ci && !df_conflict_remains)
-			if (update_stages(opt, path, o, a, b))
+		if (!df_conflict_remains)
+			if (update_stages(opt, path, o, a, b, &mfi->blob))
 				return -1;
 	}
 
@@ -3163,14 +3168,14 @@ static int handle_content_merge(struct merge_file_info *mfi,
 			remove_file_from_index(opt->repo->index, path);
 		} else {
 			if (!mfi->clean) {
-				if (update_stages(opt, path, o, a, b))
+				if (update_stages(opt, path, o, a, b, &mfi->blob))
 					return -1;
 			} else {
 				int file_from_stage2 = was_tracked(opt, path);
 
 				if (update_stages(opt, path, NULL,
 						  file_from_stage2 ? &mfi->blob : NULL,
-						  file_from_stage2 ? NULL : &mfi->blob))
+						  file_from_stage2 ? NULL : &mfi->blob, &mfi->blob))
 					return -1;
 			}
 
@@ -3211,7 +3216,7 @@ static int handle_rename_normal(struct merge_options *opt,
 	    opt->detect_directory_renames == MERGE_DIRECTORY_RENAMES_CONFLICT &&
 	    ren->dir_rename_original_dest) {
 		if (update_stages(opt, path,
-				  &mfi.blob, &mfi.blob, &mfi.blob))
+				  &mfi.blob, &mfi.blob, &mfi.blob, &mfi.blob))
 			return -1;
 		clean = 0; /* not clean, but conflicted */
 	}

@@ -51,9 +51,14 @@ test_expect_success 'set up mode change in both branches' '
 	: >file2 &&
 	git add file2 &&
 	git commit -m b2 &&
-	cat >expect <<-EOF
+	cat >expect-resolve <<-EOF &&
 	100755 $H 2	file2
 	100644 $H 3	file2
+	EOF
+	cat >expect-recursive <<-EOF
+	100755 $H 2	file2
+	100644 $H 3	file2
+	100755 $H 63	file2
 	EOF
 '
 
@@ -64,7 +69,7 @@ do_both_modes () {
 		git checkout -f a2 &&
 		test_must_fail git merge -s $strategy b2 &&
 		git ls-files -u >actual &&
-		test_cmp expect actual &&
+		test_cmp expect-$strategy actual &&
 		git ls-files -s file2 | grep ^100755
 	'
 
