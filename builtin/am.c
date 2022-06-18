@@ -1969,7 +1969,6 @@ static int fast_forward_to(struct tree *head, struct tree *remote, int reset)
 	refresh_cache(REFRESH_QUIET);
 
 	memset(&opts, 0, sizeof(opts));
-	opts.head_idx = 1;
 	opts.src_index = &the_index;
 	opts.dst_index = &the_index;
 	opts.update = 1;
@@ -2007,7 +2006,6 @@ static int merge_tree(struct tree *tree)
 	hold_locked_index(&lock_file, LOCK_DIE_ON_ERROR);
 
 	memset(&opts, 0, sizeof(opts));
-	opts.head_idx = 1;
 	opts.src_index = &the_index;
 	opts.dst_index = &the_index;
 	opts.merge = 1;

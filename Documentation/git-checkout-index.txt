@@ -53,7 +53,7 @@ OPTIONS
 
 --stage=<number>|all::
 	Instead of checking out unmerged entries, copy out the
-	files from named stage.  <number> must be between 1 and 3.
+	files from named stage.  <number> must be between 1 and 63.
 	Note: --stage=all automatically implies --temp.
 
 --temp::

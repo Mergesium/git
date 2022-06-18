@@ -30,10 +30,6 @@
 #include "promisor-remote.h"
 #include "hook.h"
 
-/* Mask for the name length in ce_flags in the on-disk index */
-
-#define CE_NAMEMASK  (0x0fff)
-
 /* Index extensions.
  *
  * The first letter should be 'A'..'Z' for extensions that are not
@@ -899,6 +895,8 @@ struct cache_entry *make_cache_entry(struct index_state *istate,
 	struct cache_entry *ce, *ret;
 	int len;
 
+	assert(((istate->version >= 5 && stage < CE_INDEX_MAXSTAGES) || stage < 4) &&
+		"Index stages 4-63 are supported with index version 5+");
 	if (verify_path_internal(path, mode) == PATH_INVALID) {
 		error(_("invalid path '%s'"), path);
 		return NULL;
@@ -1734,9 +1732,9 @@ struct cache_entry *refresh_cache_entry(struct index_state *istate,
  * Index File I/O
  *****************************************************************/
 
-#define INDEX_FORMAT_DEFAULT 3
+#define INDEX_FORMAT_DEFAULT 5
 
-static unsigned int get_index_format_default(struct repository *r)
+unsigned int get_index_format_default(struct repository *r)
 {
 	char *envversion = getenv("GIT_INDEX_VERSION");
 	char *endp;
@@ -1838,7 +1836,7 @@ static int read_index_extension(struct index_state *istate,
 		istate->cache_tree = cache_tree_read(data, sz);
 		break;
 	case CACHE_EXT_RESOLVE_UNDO:
-		istate->resolve_undo = resolve_undo_read(data, sz);
+		istate->resolve_undo = resolve_undo_read(data, sz, resolve_undo_info_arraysize(istate));
 		break;
 	case CACHE_EXT_LINK:
 		if (read_link_extension(istate, data, sz))
@@ -1869,7 +1867,7 @@ static int read_index_extension(struct index_state *istate,
 }
 
 static struct cache_entry *create_from_disk(struct mem_pool *ce_mem_pool,
-					    unsigned int version,
+					    const struct index_state * const istate,
 					    struct ondisk_cache_entry *ondisk,
 					    unsigned long *ent_size,
 					    const struct cache_entry *previous_ce)
@@ -1883,16 +1881,16 @@ static struct cache_entry *create_from_disk(struct mem_pool *ce_mem_pool,
 	size_t copy_len = 0;
 	/*
 	 * Adjacent cache entries tend to share the leading paths, so it makes
-	 * sense to only store the differences in later entries.  In the v4
+	 * sense to only store the differences in later entries.  In the v4+
 	 * on-disk format of the index, each on-disk cache entry stores the
 	 * number of bytes to be stripped from the end of the previous name,
 	 * and the bytes to append to the result, to come up with its name.
 	 */
-	int expand_name_field = version == 4;
+	int expand_name_field = istate->version >= 4;
 
 	/* On-disk flags are just 16 bits */
 	flags = get_be16(flagsp);
-	len = flags & CE_NAMEMASK;
+	len = flags & istate->CE_NAMEMASK;
 
 	if (flags & CE_EXTENDED) {
 		int extended_flags;
@@ -1922,7 +1920,7 @@ static struct cache_entry *create_from_disk(struct mem_pool *ce_mem_pool,
 		name = (const char *)cp;
 	}
 
-	if (len == CE_NAMEMASK) {
+	if (len == istate->CE_NAMEMASK) {
 		len = strlen(name);
 		if (expand_name_field)
 			len += copy_len;
@@ -1940,7 +1938,18 @@ static struct cache_entry *create_from_disk(struct mem_pool *ce_mem_pool,
 	ce->ce_stat_data.sd_uid   = get_be32(&ondisk->uid);
 	ce->ce_stat_data.sd_gid   = get_be32(&ondisk->gid);
 	ce->ce_stat_data.sd_size  = get_be32(&ondisk->size);
-	ce->ce_flags = flags & ~CE_NAMEMASK;
+
+	/* In <V4, the stage number is bits 12-13; in >=V5, bits 8-13 */
+	if (istate->version <= 4) {
+		unsigned int stage = (flags & CE_STAGEMASK_V4) >>
+			(CE_STAGESHIFT_V4 - CE_STAGESHIFT);
+		ce->ce_flags = (flags & ~(istate->CE_NAMEMASK | CE_STAGEMASK)) | stage;
+	} else {
+		ce->ce_flags = flags & ~istate->CE_NAMEMASK;
+	}
+	if (ce_stage(ce))
+		ce->ce_flags |= CE_CONFLICTED;
+
 	ce->ce_namelen = len;
 	ce->index = 0;
 	oidread(&ce->oid, ondisk->data);
@@ -2119,7 +2128,9 @@ static unsigned long load_cache_entry_block(struct index_state *istate,
 		unsigned long consumed;
 
 		disk_ce = (struct ondisk_cache_entry *)(mmap + src_offset);
-		ce = create_from_disk(ce_mem_pool, istate->version, disk_ce, &consumed, previous_ce);
+		ce = create_from_disk(ce_mem_pool,
+				istate,
+				disk_ce, &consumed, previous_ce);
 		set_index_entry(istate, i, ce);
 
 		src_offset += consumed;
@@ -2134,7 +2145,7 @@ static unsigned long load_all_cache_entries(struct index_state *istate,
 	unsigned long consumed;
 
 	istate->ce_mem_pool = xmalloc(sizeof(*istate->ce_mem_pool));
-	if (istate->version == 4) {
+	if (istate->version >= 4) {
 		mem_pool_init(istate->ce_mem_pool,
 				estimate_cache_size_from_compressed(istate->cache_nr));
 	} else {
@@ -2227,7 +2238,7 @@ static unsigned long load_cache_entries_threaded(struct index_state *istate, con
 		for (j = p->ieot_start; j < p->ieot_start + p->ieot_blocks; j++)
 			nr += p->ieot->entries[j].nr;
 		p->ce_mem_pool = xmalloc(sizeof(*istate->ce_mem_pool));
-		if (istate->version == 4) {
+		if (istate->version >= 4) {
 			mem_pool_init(p->ce_mem_pool,
 				estimate_cache_size_from_compressed(nr));
 		} else {
@@ -2258,6 +2269,15 @@ static unsigned long load_cache_entries_threaded(struct index_state *istate, con
 	free(data);
 
 	return consumed;
+}
+
+/*
+ * Index.version-dependent settings.
+ */
+static void vary_by_index_version(struct index_state *istate)
+{
+	istate->CE_NAMEMASK =
+		istate->version > 4 ? 0x00ff : 0x0fff;
 }
 
 /* remember to discard_cache() before reading a different cache! */
@@ -2308,6 +2328,7 @@ int do_read_index(struct index_state *istate, const char *path, int must_exist)
 	istate->cache_nr = ntohl(hdr->hdr_entries);
 	istate->cache_alloc = alloc_nr(istate->cache_nr);
 	CALLOC_ARRAY(istate->cache, istate->cache_alloc);
+	vary_by_index_version(istate);
 	istate->initialized = 1;
 
 	p.istate = istate;
@@ -2672,6 +2693,7 @@ static void ce_smudge_racily_clean_entry(struct index_state *istate,
 
 /* Copy miscellaneous fields but not the name */
 static void copy_cache_entry_to_ondisk(struct ondisk_cache_entry *ondisk,
+					   const struct index_state * const istate,
 				       struct cache_entry *ce)
 {
 	short flags;
@@ -2690,21 +2712,29 @@ static void copy_cache_entry_to_ondisk(struct ondisk_cache_entry *ondisk,
 	ondisk->size = htonl(ce->ce_stat_data.sd_size);
 	hashcpy(ondisk->data, ce->oid.hash);
 
-	flags = ce->ce_flags & ~CE_NAMEMASK;
-	flags |= (ce_namelen(ce) >= CE_NAMEMASK ? CE_NAMEMASK : ce_namelen(ce));
+	if (istate->version <= 4) {
+		unsigned int stage = (ce->ce_flags <<
+			(CE_STAGESHIFT_V4 - CE_STAGESHIFT)) & CE_STAGEMASK_V4;
+		flags = (ce->ce_flags & ~(CE_STAGEMASK_V4 | istate->CE_NAMEMASK)) | stage;
+	} else
+		flags = ce->ce_flags & ~istate->CE_NAMEMASK;
+	flags |= (ce_namelen(ce) >= istate->CE_NAMEMASK ? istate->CE_NAMEMASK : ce_namelen(ce));
 	flagsp[0] = htons(flags);
+
 	if (ce->ce_flags & CE_EXTENDED) {
 		flagsp[1] = htons((ce->ce_flags & CE_EXTENDED_FLAGS) >> 16);
 	}
 }
 
 static int ce_write_entry(struct hashfile *f, struct cache_entry *ce,
-			  struct strbuf *previous_name, struct ondisk_cache_entry *ondisk)
+			  struct strbuf *previous_name, struct ondisk_cache_entry *ondisk,
+			  const struct index_state * const istate)
 {
 	int size;
 	unsigned int saved_namelen;
 	int stripped_name = 0;
 	static unsigned char padding[8] = { 0x00 };
+
 
 	if (ce->ce_flags & CE_STRIP_NAME) {
 		saved_namelen = ce_namelen(ce);
@@ -2712,14 +2742,16 @@ static int ce_write_entry(struct hashfile *f, struct cache_entry *ce,
 		stripped_name = 1;
 	}
 
+
 	size = offsetof(struct ondisk_cache_entry,data) + ondisk_data_size(ce->ce_flags, 0);
 
 	if (!previous_name) {
 		int len = ce_namelen(ce);
-		copy_cache_entry_to_ondisk(ondisk, ce);
+		copy_cache_entry_to_ondisk(ondisk, istate, ce);
 		hashwrite(f, ondisk, size);
 		hashwrite(f, ce->name, len);
 		hashwrite(f, padding, align_padding_size(size, len));
+
 	} else {
 		int common, to_remove, prefix_size;
 		unsigned char to_remove_vi[16];
@@ -2732,7 +2764,7 @@ static int ce_write_entry(struct hashfile *f, struct cache_entry *ce,
 		to_remove = previous_name->len - common;
 		prefix_size = encode_varint(to_remove, to_remove_vi);
 
-		copy_cache_entry_to_ondisk(ondisk, ce);
+		copy_cache_entry_to_ondisk(ondisk, istate, ce);
 		hashwrite(f, ondisk, size);
 		hashwrite(f, to_remove_vi, prefix_size);
 		hashwrite(f, ce->name + common, ce_namelen(ce) - common);
@@ -2861,7 +2893,7 @@ static int do_write_index(struct index_state *istate, struct tempfile *tempfile,
 	struct hashfile *f;
 	git_hash_ctx *eoie_c = NULL;
 	struct cache_header hdr;
-	int i, err = 0, removed, extended, hdr_version;
+	int i, err = 0, removed, extended;
 	struct cache_entry **cache = istate->cache;
 	int entries = istate->cache_nr;
 	struct stat st;
@@ -2894,11 +2926,10 @@ static int do_write_index(struct index_state *istate, struct tempfile *tempfile,
 	/* demote version 3 to version 2 when the latter suffices */
 	if (istate->version == 3 || istate->version == 2)
 		istate->version = extended ? 3 : 2;
-
-	hdr_version = istate->version;
+	vary_by_index_version(istate);
 
 	hdr.hdr_signature = htonl(CACHE_SIGNATURE);
-	hdr.hdr_version = htonl(hdr_version);
+	hdr.hdr_version = htonl(istate->version);
 	hdr.hdr_entries = htonl(entries - removed);
 
 	hashwrite(f, &hdr, sizeof(hdr));
@@ -2939,7 +2970,7 @@ static int do_write_index(struct index_state *istate, struct tempfile *tempfile,
 	offset = hashfile_total(f);
 
 	nr = 0;
-	previous_name = (hdr_version == 4) ? &previous_name_buf : NULL;
+	previous_name = (istate->version >= 4) ? &previous_name_buf : NULL;
 
 	for (i = 0; i < entries; i++) {
 		struct cache_entry *ce = cache[i];
@@ -2975,7 +3006,8 @@ static int do_write_index(struct index_state *istate, struct tempfile *tempfile,
 
 			offset = hashfile_total(f);
 		}
-		if (ce_write_entry(f, ce, previous_name, (struct ondisk_cache_entry *)&ondisk) < 0)
+		if (ce_write_entry(f, ce, previous_name, (struct ondisk_cache_entry *)&ondisk,
+			istate) < 0)
 			err = -1;
 
 		if (err)
@@ -3052,7 +3084,7 @@ static int do_write_index(struct index_state *istate, struct tempfile *tempfile,
 	if (!strip_extensions && istate->resolve_undo) {
 		struct strbuf sb = STRBUF_INIT;
 
-		resolve_undo_write(&sb, istate->resolve_undo);
+		resolve_undo_write(&sb, istate->resolve_undo, resolve_undo_info_arraysize(istate));
 		err = write_index_ext_header(f, eoie_c, CACHE_EXT_RESOLVE_UNDO,
 					     sb.len) < 0;
 		hashwrite(f, sb.buf, sb.len);

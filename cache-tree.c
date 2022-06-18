@@ -157,27 +157,28 @@ static int verify_cache(struct index_state *istate, int flags)
 	unsigned i, funny;
 	int silent = flags & WRITE_TREE_SILENT;
 
-	/* Verify that the tree is merged */
-	funny = 0;
-	for (i = 0; i < istate->cache_nr; i++) {
-		const struct cache_entry *ce = istate->cache[i];
-		if (ce_stage(ce)) {
-			if (silent)
-				return -1;
-			if (10 < ++funny) {
-				fprintf(stderr, "...\n");
-				break;
+	if (!(flags & WRITE_TREE_UNMERGED_OK)) {
+		/* Verify that the tree is merged */
+		funny = 0;
+		for (i = 0; i < istate->cache_nr; i++) {
+			const struct cache_entry *ce = istate->cache[i];
+			if (ce_stage(ce)) {
+				if (silent)
+					return -1;
+				if (10 < ++funny) {
+					fprintf(stderr, "...\n");
+					break;
+				}
+				fprintf(stderr, "%s: unmerged (%s)\n",
+					ce->name, oid_to_hex(&ce->oid));
 			}
-			fprintf(stderr, "%s: unmerged (%s)\n",
-				ce->name, oid_to_hex(&ce->oid));
 		}
+		if (funny)
+			return -1;
 	}
-	if (funny)
-		return -1;
 
 	/* Also verify that the cache does not have path and path/file
-	 * at the same time.  At this point we know the cache has only
-	 * stage 0 entries.
+	 * at the same time.
 	 */
 	funny = 0;
 	for (i = 0; i + 1 < istate->cache_nr; i++) {
@@ -353,6 +354,7 @@ static int update_one(struct cache_tree *it,
 		int expected_missing = 0;
 		int contains_ita = 0;
 		int ce_missing_ok;
+		int stage = ce_stage(ce);
 
 		path = ce->name;
 		pathlen = ce_namelen(ce);
@@ -377,7 +379,19 @@ static int update_one(struct cache_tree *it,
 		}
 		else {
 			oid = &ce->oid;
-			mode = ce->ce_mode;
+			/* CE_STAGE_CONFLICTED will be saved mode being the
+			 * inverse of ne_stage() in tree-walk.h, the bottom 6 bits storing
+			 * a stage number.
+			 * When loaded with older git, this will result in an
+			 * "unknown mode" error, since older git does not know
+			 * how to check out a conflicted tree.
+			 */
+//			int stage = ce_stage(ce);
+			mode = stage ?
+				(S_ISREG(ce->ce_mode) ?
+					((ce->ce_mode & ~(S_IWUSR | 077)) | stage) :
+					((ce->ce_mode & ~077) | S_IWUSR | stage)) :
+					ce->ce_mode;
 			entlen = pathlen - baselen;
 			i++;
 		}

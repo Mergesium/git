@@ -20,6 +20,8 @@ static int merge_entry(int pos, const char *path)
 		const struct cache_entry *ce = active_cache[pos];
 		int stage = ce_stage(ce);
 
+		if (stage > 3)
+			continue;
 		if (strcmp(ce->name, path))
 			break;
 		found++;
@@ -63,6 +65,8 @@ static void merge_all(void)
 	for (i = 0; i < active_nr; i++) {
 		const struct cache_entry *ce = active_cache[i];
 		if (!ce_stage(ce))
+			continue;
+		if (ce_stage(ce) > 3)
 			continue;
 		i += merge_entry(i, ce->name)-1;
 	}

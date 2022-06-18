@@ -36,6 +36,12 @@ test_expect_success 'setup' '
 
 	base_v4 sha1:508851a7f0dfa8691e9f69c7f055865389012491
 	base_v4 sha256:3177d4adfdd4b6904f7e921d91d715a471c0dde7cf6a4bba574927f02b699508
+
+	own_v5 sha1:ccb0c8d6ec743ba173868b8795196404a1d50d65
+	own_v5 sha256:0e0329544f49c7307a82bf1ebea9e565b5b9ded7b1399808634fc8b8964afc77
+
+	base_v5 sha1:15b08b6712c64992865cb2fe3b0be6aa98226690
+	base_v5 sha256:8c7d47325aeb346b79d3ccf4b3aa8d3d82ce46cfa46657b4ebe6a52b39ce49be
 	EOF
 '
 
@@ -46,7 +52,11 @@ test_expect_success 'enable split index' '
 	indexversion=$(test-tool index-version <.git/index) &&
 
 	# NEEDSWORK: Stop hard-coding checksums.
-	if test "$indexversion" = "4"
+	if test "$indexversion" = "5"
+	then
+		own=$(test_oid own_v5) &&
+		base=$(test_oid base_v5)
+	elif test "$indexversion" = "4"
 	then
 		own=$(test_oid own_v4) &&
 		base=$(test_oid base_v4)

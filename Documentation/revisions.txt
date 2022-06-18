@@ -206,13 +206,20 @@ existing tag object.
   the same tree structure as the working tree.
 
 ':[<n>:]<path>', e.g. ':0:README', ':README'::
-  A colon, optionally followed by a stage number (0 to 3) and a
+  A colon, optionally followed by a stage number (0 to 63) and a
   colon, followed by a path, names a blob object in the
   index at the given path. A missing stage number (and the colon
-  that follows it) names a stage 0 entry. During a merge, stage
+  that follows it) names a stage 0 entry. The special stage number -1
+  names the conflicted stage number (ie, 63 at this version), and is a
+  forward-compatible way of specifying the conflict stage.
+  During a merge, stage
   1 is the common ancestor, stage 2 is the target branch's version
-  (typically the current branch), and stage 3 is the version from
-  the branch which is being merged.
+  (typically the current branch), stage 3 is the version from
+  the branch which is being merged, and stage 63 (aka "-1") is the
+  conflicted version, including conflict markers. Stages 4+ are
+  used for branches being merged in octopus merges, or they may
+  have a specific per-merge-strategy meaning (see linkgit:git-merge[1]).
+
 
 Here is an illustration, by Jon Loeliger.  Both commit nodes B
 and C are parents of commit node A.  Parent commits are ordered

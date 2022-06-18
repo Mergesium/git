@@ -47,7 +47,7 @@ static int decode_tree_entry(struct tree_desc *desc, const char *buf, unsigned l
 
 	/* Initialize the descriptor entry */
 	desc->entry.path = path;
-	desc->entry.mode = canon_mode(mode);
+	desc->entry.mode = mode;
 	desc->entry.pathlen = len - 1;
 	oidread(&desc->entry.oid, (const unsigned char *)path + len);
 
@@ -259,7 +259,38 @@ struct tree_desc_x {
 	struct tree_desc_skip *skip;
 };
 
-static int check_entry_match(const char *a, int a_len, const char *b, int b_len)
+/*
+ * Compares two name_entry struct, including the stage
+ * in the comparison, with the additional allowance that
+ * the conflicted stage matches the non-conflicted stage of the same name.
+ * This is because a tree cannot contain both stage 0 and other stages,
+ * and the CE_STAGE_CONFLICTED stage represents the same worktree location
+ * as stage 0 with the same name.
+ * Other stages do not have a worktree representation, so they must match
+ * exactly.
+ */
+static inline int name_entry_compare(const struct name_entry *a,
+	const struct name_entry *b)
+{
+	int stage_a = ne_stage(a);
+	int stage_b = ne_stage(b);
+	int res = name_compare(a->path, a->pathlen, b->path, b->pathlen);
+	if (res)
+		return res;
+	if (!(
+		(!stage_a || stage_a == CE_STAGE_CONFLICTED) &&
+		(!stage_b || stage_b == CE_STAGE_CONFLICTED)))
+	{
+		if (stage_a < stage_b)
+			return -1;
+		else if (stage_b > stage_a)
+			return 1;
+	}
+	return 0;
+}
+
+static int check_entry_match(const struct name_entry *a,
+	const struct name_entry *b)
 {
 	/*
 	 * The caller wants to pick *a* from a tree or nothing.
@@ -279,7 +310,7 @@ static int check_entry_match(const char *a, int a_len, const char *b, int b_len)
 	 * scanning further.
 	 */
 
-	int cmp = name_compare(a, a_len, b, b_len);
+	int cmp = name_entry_compare(a, b);
 
 	/* Most common case first -- reading sync'd trees */
 	if (!cmp)
@@ -294,7 +325,7 @@ static int check_entry_match(const char *a, int a_len, const char *b, int b_len)
 	}
 
 	/* b comes after a; are we looking at case (2)? */
-	if (a_len < b_len && !memcmp(a, b, a_len) && b[a_len] < '/')
+	if (a->pathlen < b->pathlen && !memcmp(a->path, b->path, a->pathlen) && b->path[a->pathlen] < '/')
 		return 1; /* keep looking */
 
 	return -1; /* a cannot appear in the tree */
@@ -325,11 +356,8 @@ static int check_entry_match(const char *a, int a_len, const char *b, int b_len)
 
 static void extended_entry_extract(struct tree_desc_x *t,
 				   struct name_entry *a,
-				   const char *first,
-				   int first_len)
+				   const struct name_entry *first)
 {
-	const char *path;
-	int len;
 	struct tree_desc probe;
 	struct tree_desc_skip *skip;
 
@@ -352,15 +380,13 @@ static void extended_entry_extract(struct tree_desc_x *t,
 		update_tree_entry(&t->d);
 	}
 
-	if (!first || !a->path)
+	if (!first || !first->path || !a->path)
 		return;
 
 	/*
 	 * The caller wants "first" from this tree, or nothing.
 	 */
-	path = a->path;
-	len = tree_entry_len(a);
-	switch (check_entry_match(first, first_len, path, len)) {
+	switch (check_entry_match(first, a)) {
 	case -1:
 		entry_clear(a);
 	case 0:
@@ -376,9 +402,7 @@ static void extended_entry_extract(struct tree_desc_x *t,
 	probe = t->d;
 	while (probe.size) {
 		entry_extract(&probe, a);
-		path = a->path;
-		len = tree_entry_len(a);
-		switch (check_entry_match(first, first_len, path, len)) {
+		switch (check_entry_match(first, a)) {
 		case -1:
 			entry_clear(a);
 		case 0:
@@ -467,14 +491,12 @@ int traverse_trees(struct index_state *istate,
 	for (;;) {
 		int trees_used;
 		unsigned long mask, dirmask;
-		const char *first = NULL;
-		int first_len = 0;
+		const struct name_entry *first = NULL;
 		struct name_entry *e = NULL;
-		int len;
 
 		for (i = 0; i < n; i++) {
 			e = entry + i;
-			extended_entry_extract(tx + i, e, NULL, 0);
+			extended_entry_extract(tx + i, e, NULL);
 		}
 
 		/*
@@ -487,27 +509,28 @@ int traverse_trees(struct index_state *istate,
 			e = entry + i;
 			if (!e->path)
 				continue;
-			len = tree_entry_len(e);
 			if (!first) {
-				first = e->path;
-				first_len = len;
+				first = e;
 				continue;
 			}
-			if (name_compare(e->path, len, first, first_len) < 0) {
-				first = e->path;
-				first_len = len;
+			if (name_entry_compare(e, first) < 0) {
+				first = e;
 			}
 		}
-
+		/* FIXME: match the o->single_unmerged behaviour.
+		 * entries with the same name (different stage) should be skipped.
+		 * Will only be exercised if a branch is taken from a conflicted
+		 * index commit of a merge stash. Not a useful use case, but one
+		 * that can happen during testing.
+		 */
 		if (first) {
 			for (i = 0; i < n; i++) {
 				e = entry + i;
-				extended_entry_extract(tx + i, e, first, first_len);
+				extended_entry_extract(tx + i, e, first);
 				/* Cull the ones that are not the earliest */
 				if (!e->path)
 					continue;
-				len = tree_entry_len(e);
-				if (name_compare(e->path, len, first, first_len))
+				if (name_entry_compare(e, first))
 					entry_clear(e);
 			}
 		}

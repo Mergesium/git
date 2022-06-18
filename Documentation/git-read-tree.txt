@@ -234,7 +234,7 @@ of the path is kept as long as $H and $M are the same.
 
 3-Way Merge
 ~~~~~~~~~~~
-Each "index" entry has two bits worth of "stage" state. stage 0 is the
+Each "index" entry has six bits worth of "stage" state. stage 0 is the
 normal one, and is the only one you'd see in any kind of normal use.
 
 However, when you do 'git read-tree' with three trees, the "stage"
