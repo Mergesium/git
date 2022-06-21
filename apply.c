@@ -3516,8 +3516,8 @@ static enum ll_merge_result three_way_merge(struct apply_state *state,
 			  &their_file,
 			  state->repo->index,
 			  NULL);
-	if (status == LL_MERGE_BINARY_CONFLICT)
-		warning("Cannot merge binary files: %s (%s vs. %s)",
+	if (status == LL_MERGE_UNSUPPORTED)
+		warning("Cannot merge (binary files?): %s (%s vs. %s)",
 			path, "ours", "theirs");
 	free(base_file.ptr);
 	free(our_file.ptr);

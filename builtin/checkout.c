@@ -308,8 +308,8 @@ static int checkout_merged(int pos, const struct checkout *state,
 	free_mmfile(&ancestor);
 	free_mmfile(&ours);
 	free_mmfile(&theirs);
-	if (merge_status == LL_MERGE_BINARY_CONFLICT)
-		warning("Cannot merge binary files: %s (%s vs. %s)",
+	if (merge_status == LL_MERGE_UNSUPPORTED)
+		warning("Cannot merge (binary files?): %s (%s vs. %s)",
 			path, "ours", "theirs");
 	if (merge_status == LL_MERGE_ERROR || !result_buf.ptr) {
 		free(result_buf.ptr);
