@@ -145,13 +145,12 @@ test_expect_success 'refuse two-project merge by default' '
 	test_must_fail git merge five
 '
 
-test_expect_success 'refuse two-project merge by default, quit before --autostash happens' '
+test_expect_success 'refuse two-project merge even with --autostash' '
 	t3033_reset &&
 	git reset --hard four &&
 	echo change >>one.t &&
 	git diff >expect &&
 	test_must_fail git merge --autostash five 2>err &&
-	test_i18ngrep ! "stash" err &&
 	git diff >actual &&
 	test_cmp expect actual
 '
