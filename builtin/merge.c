@@ -1620,6 +1620,12 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 			}
 			break;
 
+		case LL_MERGE_UNSUPPORTED:
+			/* Some of the merge can only be merged manually (eg. symlink vs
+			 * file, or binary files)
+			 * The difference to UNRESOLVED is that there is no conflicted file
+			 * with UNSUPPORTED
+			 */
 		case LL_MERGE_CONFLICTS_UNRESOLVED:
 			/* Cannot be merged, eg, unsolved D/F conflict */
 //			break;
@@ -1676,6 +1682,7 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 
 	/* document/rerere conflicts */
 	switch (best_ms) {
+		case LL_MERGE_UNSUPPORTED:
 		case LL_MERGE_CONFLICTS_UNRESOLVED:
 			repo_rerere(the_repository, allow_rerere_auto);
 			ret = 1;
@@ -1683,16 +1690,51 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 		default: break;
 	}
 
-	/* Squash mode finishing (writes SQUASH_MSG) */
-	if (squash)
+	/* Auto-commit as needed */
+	switch (best_ms) {
+		case LL_MERGE_OK:
+			if (!option_commit) break;
+			ret = finish_automerge(&oc, &xc,
+			head_commit, head_subsumed,
+					remoteheads,
+					&result_tree, bases, wt_strategy);
+			remoteheads = NULL;
+		case LL_MERGE_OK_EXTERNAL:
+		default:
+			break;
+	}
+
+	/* Restore stash if necessary */
+	switch (best_ms) {
+		case LL_MERGE_OK:
+			if (!option_commit) break;
+		case LL_MERGE_OK_FF:
+		case LL_MERGE_CANT_FASTFORWARD:
+		case LL_MERGE_UNRELATED:
+		case LL_MERGE_REQUIRES_INDEX_V5:
+		case LL_MERGE_EINVAL:
+		case LL_MERGE_EEXIST:
+			restore_state(&head_commit->object.oid, &stash);
+			apply_autostash(git_path_merge_autostash(the_repository));
+			break;
+		case LL_MERGE_UNSUPPORTED:
+		case LL_MERGE_CONFLICTS_UNRESOLVED:
+		case LL_MERGE_OK_EXTERNAL:
+		case LL_MERGE_UPTODATE:
+			break;
+		case LL_MERGE_ERROR:
+			break;
+	}
+
+	/* Finish with squash or leave unfinished state */
+	if (squash) {
 		switch (best_ms) {
 			case LL_MERGE_OK:
-			case LL_MERGE_CONFLICTS_UNRESOLVED:
-				finish(head_commit, remoteheads, NULL, NULL);
-				break;
+				if (option_commit) break;
 			default:
 				break;
 		}
+	}
 	else
 		/* Auto-commit as needed */
 		switch (best_ms) {

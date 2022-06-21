@@ -47,8 +47,8 @@ static void *three_way_filemerge(struct index_state *istate,
 				istate, &ll_opts);
 	if (merge_status < 0)
 		return NULL;
-	if (merge_status == LL_MERGE_BINARY_CONFLICT)
-		warning("Cannot merge binary files: %s (%s vs. %s)",
+	if (merge_status == LL_MERGE_UNSUPPORTED)
+		warning("Cannot merge (binary files?): %s (%s vs. %s)",
 			path, ll_opts.labels[XMP_LABEL_HEAD], ll_opts.labels[XMP_LABEL_BRANCH]);
 
 	*size = res.size;

@@ -79,7 +79,7 @@ static enum ll_merge_result ll_binary_merge(const struct ll_merge_driver *drv_un
 
 			switch (opts->variant) {
 			default:
-				ret = LL_MERGE_BINARY_CONFLICT;
+				ret = LL_MERGE_UNSUPPORTED;
 				/* FIXME: Should not return any content.
 				 * ort expects to be able to free the returned result.
 				 * otherwise, t6406 under valgrind finds:
@@ -91,7 +91,16 @@ static enum ll_merge_result ll_binary_merge(const struct ll_merge_driver *drv_un
 				 * (search "merge-ort.c:1962")
 				 *
 				 */
-				stolen = src1;
+				/* Ie, in guided mode, a binary conflict results in no file,
+				 * since conflict markers cannot be placed.
+				 * The conflicted index will contain the HEAD and Branch versions,
+				 * and manual conflict resolution can use one or both to create the
+				 * merged version.
+				 */
+				if (opts->xdl_opts & XDF_ANY_BINARY_DIFF_UNSUPORTED) {
+					return LL_MERGE_UNSUPPORTED;
+				} else
+					stolen = src1;
 				// return LL_MERGE_UNSUPPORTED;
 				break;
 			case XDL_MERGE_FAVOR_OURS:

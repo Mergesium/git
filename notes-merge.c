@@ -362,8 +362,8 @@ static int ll_merge_in_worktree(struct notes_merge_options *o,
 	free_mmfile(&local);
 	free_mmfile(&remote);
 
-	if (status == LL_MERGE_BINARY_CONFLICT)
-		warning("Cannot merge binary files: %s (%s vs. %s)",
+	if (status >= LL_MERGE_UNSUPPORTED)
+		warning("Cannot merge (binary files?): %s (%s vs. %s)",
 			oid_to_hex(&p->obj), o->local_ref, o->remote_ref);
 	if ((status < 0) || !result_buf.ptr)
 		die("Failed to execute internal merge");

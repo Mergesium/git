@@ -1838,7 +1838,7 @@ static enum ll_merge_result merge_3way(struct merge_options *opt,
 	merge_status = ll_merge(result_buf, path, &orig,
 				&src1, &src2,
 				&opt->priv->attr_index, &ll_opts);
-	if (merge_status >= LL_MERGE_BINARY_CONFLICT)
+	if (merge_status >= LL_MERGE_UNSUPPORTED)
 		path_msg(opt, path, 0,
 			 "warning: Cannot merge binary files: %s (%s vs. %s)",
 			 path, ll_opts.labels[XMP_LABEL_HEAD],
@@ -1942,7 +1942,7 @@ static int handle_content_merge(struct merge_options *opt,
 		if ((merge_status == LL_MERGE_ERROR) || !result_buf.ptr)
 			ret = err(opt, _("Failed to execute internal merge"));
 
-		if (!ret &&
+		if (merge_status >= LL_MERGE_OK &&
 		    write_object_file(result_buf.ptr, result_buf.size,
 				      OBJ_BLOB, &result->oid))
 			ret = err(opt, _("Unable to add %s to database"),

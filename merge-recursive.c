@@ -1105,6 +1105,11 @@ static enum ll_merge_result merge_3way(struct merge_options *opt,
 	free_mmfile(&orig);
 	free_mmfile(&src1);
 	free_mmfile(&src2);
+	/* NEEDSWORK: Transient vs permanent failure.
+	 * There should be a distinction between transient errors like
+	 * this merge should work but failed (eg, OOM) and, permanent ones like
+	 * this binary/directory/etc format is not supported with this config.
+	 */
 	return merge_status;
 }
 
