@@ -149,8 +149,8 @@ enum ll_merge_result {
  * `.gitattributes` or `.git/info/attributes` into account.
  * Returns 0 for a clean merge.
  */
-enum ll_merge_result ll_merge(mmbuffer_t *result_buf,
-	     const char *path,
+enum ll_merge_result ll_merge(
+		 ll_result_t *result,
 	     mmfile_t *ancestor,
 	     mmfile_t *ours,
 	     mmfile_t *theirs,

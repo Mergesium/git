@@ -3498,7 +3498,7 @@ static enum ll_merge_result three_way_merge(struct apply_state *state,
 			   const struct object_id *theirs)
 {
 	mmfile_t base_file, our_file, their_file;
-	mmbuffer_t result = { NULL };
+	ll_result_t result = { .path = path, };
 	enum ll_merge_result status;
 
 	/* resolve trivial cases first */
@@ -3510,7 +3510,7 @@ static enum ll_merge_result three_way_merge(struct apply_state *state,
 	read_mmblob_deprecated(&base_file, base);
 	read_mmblob_deprecated(&our_file, ours);
 	read_mmblob_deprecated(&their_file, theirs);
-	status = ll_merge(&result, path,
+	status = ll_merge(&result,
 			  &base_file,
 			  &our_file,
 			  &their_file,
@@ -3522,13 +3522,13 @@ static enum ll_merge_result three_way_merge(struct apply_state *state,
 	free(base_file.ptr);
 	free(our_file.ptr);
 	free(their_file.ptr);
-	if (status == LL_MERGE_ERROR || !result.ptr) {
-		free(result.ptr);
+	if (status == LL_MERGE_ERROR || !result.content.ptr) {
+		free(result.content.ptr);
 		return status;
 	}
 	clear_image(image);
-	image->buf = result.ptr;
-	image->len = result.size;
+	image->buf = result.content.ptr;
+	image->len = result.content.size;
 
 	return status;
 }

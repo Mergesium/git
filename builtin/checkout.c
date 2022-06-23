@@ -265,12 +265,11 @@ static int checkout_merged(int pos, const struct checkout *state,
 			   int *nr_checkouts, struct mem_pool *ce_mem_pool)
 {
 	struct cache_entry *ce = active_cache[pos];
-	const char *path = ce->name;
 	mmfile_t ancestor, ours, theirs;
 	enum ll_merge_result merge_status;
 	int status;
 	struct object_id oid;
-	mmbuffer_t result_buf;
+	ll_result_t result_buf = {.path = ce->name,};
 	struct object_id threeway[CE_INDEX_MAXSTAGES-1];
 	unsigned mode = 0;
 	struct ll_merge_options ll_opts = { .labels = {
@@ -284,7 +283,7 @@ static int checkout_merged(int pos, const struct checkout *state,
 	while (pos < active_nr) {
 		int stage;
 		stage = ce_stage(ce);
-		if (!stage || strcmp(path, ce->name))
+		if (!stage)
 			break;
 		oidcpy(&threeway[stage - 1], &ce->oid);
 		if (stage == 2)
@@ -294,7 +293,7 @@ static int checkout_merged(int pos, const struct checkout *state,
 	}
 	if (is_null_oid(&threeway[CE_STAGE_HEAD - 1]) ||
 		is_null_oid(&threeway[CE_STAGE_BRANCH - 1]))
-		return error(_("path '%s' does not have necessary versions"), path);
+		return error(_("path '%s' does not have necessary versions"), result_buf.path);
 
 	read_mmblob_deprecated(&ancestor, &threeway[CE_STAGE_ANCESTOR - 1]);
 	read_mmblob_deprecated(&ours, &threeway[CE_STAGE_HEAD - 1]);
@@ -302,7 +301,7 @@ static int checkout_merged(int pos, const struct checkout *state,
 
 	git_config_get_bool("merge.renormalize", &renormalize);
 	ll_opts.renormalize = renormalize;
-	merge_status = ll_merge(&result_buf, path, &ancestor,
+	merge_status = ll_merge(&result_buf, &ancestor,
 				&ours, &theirs,
 				state->istate, &ll_opts);
 	free_mmfile(&ancestor);
@@ -310,10 +309,10 @@ static int checkout_merged(int pos, const struct checkout *state,
 	free_mmfile(&theirs);
 	if (merge_status == LL_MERGE_UNSUPPORTED)
 		warning("Cannot merge (binary files?): %s (%s vs. %s)",
-			path, "ours", "theirs");
-	if (merge_status == LL_MERGE_ERROR || !result_buf.ptr) {
-		free(result_buf.ptr);
-		return error(_("path '%s': cannot merge"), path);
+			result_buf.path, "ours", "theirs");
+	if (merge_status == LL_MERGE_ERROR || !result_buf.content.ptr) {
+		free(result_buf.content.ptr);
+		return error(_("path '%s': cannot merge"), result_buf.path);
 	}
 
 	/*
@@ -328,12 +327,12 @@ static int checkout_merged(int pos, const struct checkout *state,
 	 * (it also writes the merge result to the object database even
 	 * when it may contain conflicts).
 	 */
-	if (write_object_file(result_buf.ptr, result_buf.size, OBJ_BLOB, &oid))
-		die(_("Unable to add merge result for '%s'"), path);
-	free(result_buf.ptr);
-	ce = make_transient_cache_entry(mode, &oid, path, CE_STAGE_HEAD, ce_mem_pool);
+	if (write_object_file(result_buf.content.ptr, result_buf.content.size, OBJ_BLOB, &oid))
+		die(_("Unable to add merge result for '%s'"), result_buf.path);
+	free(result_buf.content.ptr);
+	ce = make_transient_cache_entry(mode, &oid, result_buf.path, 2, ce_mem_pool);
 	if (!ce)
-		die(_("make_cache_entry failed for path '%s'"), path);
+		die(_("make_cache_entry failed for path '%s'"), result_buf.path);
 	status = checkout_entry(ce, state, NULL, nr_checkouts);
 	return status;
 }

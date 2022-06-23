@@ -1698,8 +1698,8 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 			if (!option_commit) break;
 			ret = finish_automerge(&oc, &xc,
 			head_commit, head_subsumed,
-					remoteheads,
-					&result_tree, bases, wt_strategy);
+					remoteheads, bases,
+					&result_tree, wt_strategy);
 			remoteheads = NULL;
 		case LL_MERGE_OK_EXTERNAL:
 		default:

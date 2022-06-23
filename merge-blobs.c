@@ -32,7 +32,7 @@ static void *three_way_filemerge(struct index_state *istate,
 				 unsigned long *size)
 {
 	enum ll_merge_result merge_status;
-	mmbuffer_t res;
+	ll_result_t res;
 	static const struct ll_merge_options ll_opts = {
 		.labels = {NULL, ".our", ".their", }, };
 
@@ -42,7 +42,8 @@ static void *three_way_filemerge(struct index_state *istate,
 	 * There is no need to worry about a label for the
 	 * common ancestor.
 	 */
-	merge_status = ll_merge(&res, path, base,
+	res.path = path;
+	merge_status = ll_merge(&res, base,
 				our, their,
 				istate, &ll_opts);
 	if (merge_status < 0)
@@ -51,8 +52,8 @@ static void *three_way_filemerge(struct index_state *istate,
 		warning("Cannot merge (binary files?): %s (%s vs. %s)",
 			path, ll_opts.labels[XMP_LABEL_HEAD], ll_opts.labels[XMP_LABEL_BRANCH]);
 
-	*size = res.size;
-	return res.ptr;
+	*size = res.content.size;
+	return res.content.ptr;
 }
 
 void *merge_blobs(struct index_state *istate, const char *path,

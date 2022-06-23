@@ -15,8 +15,7 @@
 struct ll_merge_driver;
 
 typedef enum ll_merge_result (*ll_merge_fn)(const struct ll_merge_driver *,
-			   mmbuffer_t *result,
-			   const char *path,
+			   ll_result_t *result,
 			   mmfile_t *orig,
 			   mmfile_t *src1,
 			   mmfile_t *src2,
@@ -50,8 +49,7 @@ void reset_merge_attributes(void)
  * Built-in low-levels
  */
 static enum ll_merge_result ll_binary_merge(const struct ll_merge_driver *drv_unused,
-			   mmbuffer_t *result,
-			   const char *path,
+			   ll_result_t *result,
 			   mmfile_t *orig,
 			   mmfile_t *src1,
 			   mmfile_t *src2,
@@ -79,6 +77,7 @@ static enum ll_merge_result ll_binary_merge(const struct ll_merge_driver *drv_un
 
 			switch (opts->variant) {
 			default:
+				result->reason = _("unknown-content-type");
 				ret = LL_MERGE_UNSUPPORTED;
 				/* FIXME: Should not return any content.
 				 * ort expects to be able to free the returned result.
@@ -98,6 +97,7 @@ static enum ll_merge_result ll_binary_merge(const struct ll_merge_driver *drv_un
 				 * merged version.
 				 */
 				if (opts->xdl_opts & XDF_ANY_BINARY_DIFF_UNSUPORTED) {
+					result->content.ptr = NULL;
 					return LL_MERGE_UNSUPPORTED;
 				} else
 					stolen = src1;
@@ -124,16 +124,15 @@ static enum ll_merge_result ll_binary_merge(const struct ll_merge_driver *drv_un
 		}
 	}
 
-	result->ptr = stolen->ptr;
-	result->size = stolen->size;
+	result->content.ptr = stolen->ptr;
+	result->content.size = stolen->size;
 	stolen->ptr = NULL;
 
 	return ret;
 }
 
 static enum ll_merge_result ll_xdl_merge(const struct ll_merge_driver *drv_unused,
-			mmbuffer_t *result,
-			const char *path,
+		    ll_result_t *result,
 			mmfile_t *orig,
 			mmfile_t *src1,
 			mmfile_t *src2,
@@ -151,7 +150,6 @@ static enum ll_merge_result ll_xdl_merge(const struct ll_merge_driver *drv_unuse
 	    buffer_is_binary(src1->ptr, src1->size) ||
 	    buffer_is_binary(src2->ptr, src2->size)) {
 		return ll_binary_merge(drv_unused, result,
-				       path,
 				       orig,
 				       src1,
 				       src2,
@@ -174,8 +172,7 @@ static enum ll_merge_result ll_xdl_merge(const struct ll_merge_driver *drv_unuse
 }
 
 static enum ll_merge_result ll_union_merge(const struct ll_merge_driver *drv_unused,
-			  mmbuffer_t *result,
-			  const char *path,
+			  ll_result_t *result,
 			  mmfile_t *orig,
 			  mmfile_t *src1,
 			  mmfile_t *src2,
@@ -187,7 +184,7 @@ static enum ll_merge_result ll_union_merge(const struct ll_merge_driver *drv_unu
 	assert(opts);
 	o = *opts;
 	o.variant = XDL_MERGE_FAVOR_UNION;
-	return ll_xdl_merge(drv_unused, result, path,
+	return ll_xdl_merge(drv_unused, result,
 			    orig, src1, src2,
 			    &o, marker_size);
 }
@@ -216,8 +213,7 @@ static void create_temp(mmfile_t *src, char *path, size_t len)
  * User defined low-level merge driver support.
  */
 static enum ll_merge_result ll_ext_merge(const struct ll_merge_driver *fn,
-			mmbuffer_t *result,
-			const char *path,
+			ll_result_t *result,
 			mmfile_t *orig,
 			mmfile_t *src1,
 			mmfile_t *src2,
@@ -233,7 +229,7 @@ static enum ll_merge_result ll_ext_merge(const struct ll_merge_driver *fn,
 	struct stat st;
 	assert(opts);
 
-	sq_quote_buf(&path_sq, path);
+	sq_quote_buf(&path_sq, result->path);
 	dict[0].placeholder = "O"; dict[0].value = temp[0];
 	dict[1].placeholder = "A"; dict[1].value = temp[1];
 	dict[2].placeholder = "B"; dict[2].value = temp[2];
@@ -244,8 +240,8 @@ static enum ll_merge_result ll_ext_merge(const struct ll_merge_driver *fn,
 	if (fn->cmdline == NULL)
 		die("custom merge driver %s lacks command line.", fn->name);
 
-	result->ptr = NULL;
-	result->size = 0;
+	result->content.ptr = NULL;
+	result->content.size = 0;
 	create_temp(orig, temp[0], sizeof(temp[0]));
 	create_temp(src1, temp[1], sizeof(temp[1]));
 	create_temp(src2, temp[2], sizeof(temp[2]));
@@ -260,11 +256,11 @@ static enum ll_merge_result ll_ext_merge(const struct ll_merge_driver *fn,
 		goto bad;
 	if (fstat(fd, &st))
 		goto close_bad;
-	result->size = st.st_size;
-	result->ptr = xmallocz(result->size);
-	if (read_in_full(fd, result->ptr, result->size) != result->size) {
-		FREE_AND_NULL(result->ptr);
-		result->size = 0;
+	result->content.size = st.st_size;
+	result->content.ptr = xmallocz(result->content.size);
+	if (read_in_full(fd, result->content.ptr, result->content.size) != result->content.size) {
+		FREE_AND_NULL(result->content.ptr);
+		result->content.size = 0;
 	}
  close_bad:
 	close(fd);
@@ -399,8 +395,8 @@ static void normalize_file(mmfile_t *mm, const char *path, struct index_state *i
 	}
 }
 
-enum ll_merge_result ll_merge(mmbuffer_t *result_buf,
-	     const char *path,
+enum ll_merge_result ll_merge(
+		 ll_result_t *result,
 	     mmfile_t *ancestor,
 	     mmfile_t *ours,
 	     mmfile_t *theirs,
@@ -421,12 +417,12 @@ enum ll_merge_result ll_merge(mmbuffer_t *result_buf,
 		opts = &default_opts;
 
 	if (opts->renormalize) {
-		normalize_file(ancestor, path, istate);
-		normalize_file(ours, path, istate);
-		normalize_file(theirs, path, istate);
+		normalize_file(ancestor, result->path, istate);
+		normalize_file(ours, result->path, istate);
+		normalize_file(theirs, result->path, istate);
 	}
 
-	git_check_attr(istate, path, check);
+	git_check_attr(istate, result->path, check);
 	ll_driver_name = check->items[0].value;
 	if (check->items[1].value) {
 		marker_size = atoi(check->items[1].value);
@@ -441,7 +437,7 @@ enum ll_merge_result ll_merge(mmbuffer_t *result_buf,
 	if (opts->extra_marker_size) {
 		marker_size += opts->extra_marker_size;
 	}
-	return driver->fn(driver, result_buf, path, ancestor,
+	return driver->fn(driver, result, ancestor,
 			  ours, theirs,
 			  opts, marker_size);
 }

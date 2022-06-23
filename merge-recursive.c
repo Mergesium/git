@@ -1058,7 +1058,7 @@ static enum ll_merge_result merge_3way(struct merge_options *opt,
 		ll_opts.virtual_ancestor = 1;
 		ll_opts.variant = 0;
 	} else {
-		switch (opt->xc->variant) {
+		switch (opt->xc->recursive_variant) {
 		case MERGE_VARIANT_OURS:
 			ll_opts.variant = XDL_MERGE_FAVOR_OURS;
 			break;
@@ -1374,24 +1374,30 @@ static int merge_mode_and_contents(struct merge_options *opt,
 		else if (oideq(&b->oid, &o->oid))
 			oidcpy(&result->blob.oid, &a->oid);
 		else if (S_ISREG(a->mode)) {
-			mmbuffer_t result_buf;
+			/*
+			* FIXME: Using a->path for normalization rules in ll_merge could be
+			* wrong if we renamed from a->path to b->path.  We should use the
+			* target path for where the file will be written.
+			*/
+			ll_result_t result_buf;
 			int ret = 0;
 			enum ll_merge_result merge_status;
 
+			result_buf.path = a->path;
 			merge_status = merge_3way(opt, &result_buf, o, a, b,
 						  branch1, branch2,
 						  extra_marker_size);
 
-			if ((merge_status == LL_MERGE_ERROR) || !result_buf.ptr)
+			if ((merge_status == LL_MERGE_ERROR) || !result_buf.content.ptr)
 				ret = err(opt, _("Failed to execute internal merge"));
 
 			if (!ret &&
-			    write_object_file(result_buf.ptr, result_buf.size,
+			    write_object_file(result_buf.content.ptr, result_buf.content.size,
 					      OBJ_BLOB, &result->blob.oid))
 				ret = err(opt, _("Unable to add %s to database"),
 					  a->path);
 
-			free(result_buf.ptr);
+			free(result_buf.content.ptr);
 			if (ret)
 				return ret;
 			/* FIXME: bug, what if modes didn't match? */

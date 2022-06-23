@@ -1778,13 +1778,12 @@ static void initialize_attr_index(struct merge_options *opt)
 }
 
 static enum ll_merge_result merge_3way(struct merge_options *opt,
-		      const char *path,
+		      ll_result_t *result,
 		      const struct object_id *o,
 		      const struct object_id *a,
 		      const struct object_id *b,
 		      const char *pathnames[3],
-		      const int extra_marker_size,
-		      mmbuffer_t *result_buf)
+		      const int extra_marker_size)
 {
 	mmfile_t orig, src1, src2;
 	struct ll_merge_options ll_opts = {0};
@@ -1835,13 +1834,13 @@ static enum ll_merge_result merge_3way(struct merge_options *opt,
 	read_mmblob_deprecated(&src1, a);
 	read_mmblob_deprecated(&src2, b);
 
-	merge_status = ll_merge(result_buf, path, &orig,
+	merge_status = ll_merge(result, &orig,
 				&src1, &src2,
 				&opt->priv->attr_index, &ll_opts);
 	if (merge_status >= LL_MERGE_UNSUPPORTED)
-		path_msg(opt, path, 0,
+		path_msg(opt, result->path, 0,
 			 "warning: Cannot merge binary files: %s (%s vs. %s)",
-			 path, ll_opts.labels[XMP_LABEL_HEAD],
+			 result->path, ll_opts.labels[XMP_LABEL_HEAD],
 			 ll_opts.labels[XMP_LABEL_BRANCH]);
 
 	for (int i = 0; i < ARRAY_SIZE(tofree); ++i)
@@ -1922,7 +1921,7 @@ static int handle_content_merge(struct merge_options *opt,
 
 	/* Remaining rules depend on file vs. submodule vs. symlink. */
 	else if (S_ISREG(a->mode)) {
-		mmbuffer_t result_buf;
+		ll_result_t result_buf;
 		int ret = 0;
 		enum ll_merge_result merge_status;
 		int two_way;
@@ -1933,22 +1932,22 @@ static int handle_content_merge(struct merge_options *opt,
 		 */
 		two_way = ((S_IFMT & o->mode) != (S_IFMT & a->mode));
 
-		merge_status = merge_3way(opt, path,
+		result_buf.path = path;
+		merge_status = merge_3way(opt, &result_buf,
 					  two_way ? null_oid() : &o->oid,
 					  &a->oid, &b->oid,
-					  pathnames, extra_marker_size,
-					  &result_buf);
+					  pathnames, extra_marker_size);
 
-		if ((merge_status == LL_MERGE_ERROR) || !result_buf.ptr)
+		if ((merge_status == LL_MERGE_ERROR) || !result_buf.content.ptr)
 			ret = err(opt, _("Failed to execute internal merge"));
 
 		if (merge_status >= LL_MERGE_OK &&
-		    write_object_file(result_buf.ptr, result_buf.size,
+		    write_object_file(result_buf.content.ptr, result_buf.content.size,
 				      OBJ_BLOB, &result->oid))
 			ret = err(opt, _("Unable to add %s to database"),
 				  path);
 
-		free(result_buf.ptr);
+		free(result_buf.content.ptr);
 		if (ret)
 			return -1;
 		clean &= (merge_status == LL_MERGE_OK);

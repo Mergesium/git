@@ -341,7 +341,7 @@ static void write_note_to_worktree(const struct object_id *obj,
 static int ll_merge_in_worktree(struct notes_merge_options *o,
 				struct notes_merge_pair *p)
 {
-	mmbuffer_t result_buf;
+	ll_result_t result_buf;
 	mmfile_t base, local, remote;
 	enum ll_merge_result status;
 	struct ll_merge_options ll_opts = { .labels = {
@@ -354,7 +354,8 @@ static int ll_merge_in_worktree(struct notes_merge_options *o,
 	read_mmblob_deprecated(&local, &p->local);
 	read_mmblob_deprecated(&remote, &p->remote);
 
-	status = ll_merge(&result_buf, oid_to_hex(&p->obj), &base,
+	result_buf.path = oid_to_hex(&p->obj);
+	status = ll_merge(&result_buf, &base,
 			  &local, &remote,
 			  o->repo->index, &ll_opts);
 
@@ -365,11 +366,11 @@ static int ll_merge_in_worktree(struct notes_merge_options *o,
 	if (status >= LL_MERGE_UNSUPPORTED)
 		warning("Cannot merge (binary files?): %s (%s vs. %s)",
 			oid_to_hex(&p->obj), o->local_ref, o->remote_ref);
-	if ((status < 0) || !result_buf.ptr)
+	if ((status < 0) || !result_buf.content.ptr)
 		die("Failed to execute internal merge");
 
-	write_buf_to_worktree(&p->obj, result_buf.ptr, result_buf.size);
-	free(result_buf.ptr);
+	write_buf_to_worktree(&p->obj, result_buf.content.ptr, result_buf.content.size);
+	free(result_buf.content.ptr);
 
 	return status;
 }
