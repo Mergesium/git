@@ -80,6 +80,40 @@ typedef struct s_mmbuffer {
 	long size;
 } mmbuffer_t;
 
+typedef struct {
+	/* Name, oid, mode */
+	const char *path;
+
+	/* worktree disposition, used as "set" flags to add_entry
+	 * can be 0 if it should not be written to worktree
+	 * or CE_UPDATE if the result can be written
+	 * (eg, in case of D/F conflicts, the conflicting file should remain as
+	 * stage 7 of the index, but not written as file to worktree)
+	 */
+	unsigned int set;
+
+	/* In case of conflict, reason is a pointer to a static string
+	 * explaining the nature of the conflict (ie "modify/delete" or "content")
+	 */
+	const char *reason;
+
+	/* In case of conflict resolved automatically, a very brief
+	 * explanation of the resolution, to be included in the one-line
+	 * user-visible report on a particular file:
+	 *
+	 * eg:
+	 * CONFLICT (content): Merge conflict in 'file' resolved by '3-way merge favoring ours'.
+	 * resolution_explanation:                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+	 *
+	 * This string will not be freed; it can be a static string, and should not
+	 * change until ll_merge is called again. ll_merge may change it.
+	 */
+	const char *resolution_explanation;
+
+	/* Content buffer */
+	mmbuffer_t content;
+} ll_result_t;
+
 typedef struct s_xpparam {
 	unsigned long flags;
 
@@ -148,7 +182,7 @@ typedef struct s_xmparam {
 #define DEFAULT_CONFLICT_MARKER_SIZE 7
 
 int xdl_merge(mmfile_t *orig, mmfile_t *mf1, mmfile_t *mf2,
-		xmparam_t const *xmp, mmbuffer_t *result);
+		xmparam_t const *xmp, ll_result_t *result);
 
 #include "xtypes.h"
 
@@ -161,7 +195,8 @@ typedef struct s_xmctx_merge
 	xdfenv_t xe1, xe2;
 	struct s_xdchange *xscr1, *xscr2;
 	void *changes;
-
+	int num_conflicts;
+	int num_changes[2];
 	const char *ancestor;	/* label for orig */
 	const char *file1;	/* label for mf1 */
 	const char *file2;	/* label for mf2 */
@@ -174,8 +209,7 @@ enum xdl_merge_result {
 	XDL_MERGE_OK = 3, /* no conflicts remain */
 	XDL_MERGE_CONFLICTS_UNRESOLVED, /* guide does not apply cleanly */
 };
-enum xdl_merge_result xdl_merge_init(mmfile_t *orig, mmfile_t *mf1, mmfile_t *mf2,
-		xmctx_merge_t *context);
+enum xdl_merge_result xdl_merge_init(xmctx_merge_t *context);
 int xdl_merge_output(xmctx_merge_t *context, mmbuffer_t *result);
 void xdl_merge_cleanup(xmctx_merge_t *context);
 
