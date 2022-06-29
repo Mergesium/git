@@ -24,7 +24,7 @@ struct merge_xopts_common {
 		MERGE_VARIANT_NORMAL = XDL_MERGE_FAVOR_NONE,
 		MERGE_VARIANT_OURS = XDL_MERGE_FAVOR_OURS,
 		MERGE_VARIANT_THEIRS = XDL_MERGE_FAVOR_THEIRS,
-	} recursive_variant : 2;
+	} variant : 2;
 
     enum {
 		MERGE_CONFLICT_LABELS_NONE,

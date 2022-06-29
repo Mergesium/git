@@ -1801,7 +1801,7 @@ static enum ll_merge_result merge_3way(struct merge_options *opt,
 		ll_opts.virtual_ancestor = 1;
 		ll_opts.variant = 0;
 	} else {
-		switch (opt->xc->recursive_variant) {
+		switch (opt->xc->variant) {
 		case MERGE_VARIANT_OURS:
 			ll_opts.variant = XDL_MERGE_FAVOR_OURS;
 			break;
@@ -1967,7 +1967,7 @@ static int handle_content_merge(struct merge_options *opt,
 			result->mode = o->mode;
 			oidcpy(&result->oid, &o->oid);
 		} else {
-			switch (opt->xc->recursive_variant) {
+			switch (opt->xc->variant) {
 			case MERGE_VARIANT_NORMAL:
 				clean = 0;
 				oidcpy(&result->oid, &a->oid);
@@ -3852,6 +3852,7 @@ static void process_entry(struct merge_options *opt,
 		struct version_info *a = &ci->stages[1];
 		struct version_info *b = &ci->stages[2];
 
+		/* FIXME: handle return code < 0 (failure to complete) */
 		clean_merge = handle_content_merge(opt, path, o, a, b,
 						   ci->pathnames,
 						   opt->priv->call_depth * 2,
@@ -4416,8 +4417,8 @@ static void merge_start(struct merge_options *opt, struct merge_ort_result *resu
 	assert(opt->show_rename_progress >= 0 && opt->show_rename_progress <= 1);
 
 	assert(opt->xc->xdl_opts >= 0);
-	assert(opt->xc->recursive_variant >= MERGE_VARIANT_NORMAL &&
-	       opt->xc->recursive_variant <= MERGE_VARIANT_THEIRS);
+	assert(opt->xc->variant >= MERGE_VARIANT_NORMAL &&
+	       opt->xc->variant <= MERGE_VARIANT_THEIRS);
 
 	if (opt->msg_header_prefix)
 		assert(opt->record_conflict_msgs_as_headers);
