@@ -316,9 +316,19 @@ test_debug 'git log --graph --decorate --oneline --all'
 test_expect_success 'merges with --ff-only' '
 	git reset --hard c1 &&
 	test_tick &&
-	test_must_fail git merge --ff-only c2 &&
-	test_must_fail git merge --ff-only c3 &&
-	test_must_fail git merge --ff-only c2 c3 &&
+	cat >expect <<-EOF &&
+		fatal: Not possible to fast-forward, aborting.
+	EOF
+	test_path_is_missing .git/MERGE_HEAD &&
+	test_must_fail git merge --ff-only c2 2>err &&
+	test_path_is_missing .git/MERGE_HEAD &&
+	test_cmp expect err &&
+	test_must_fail git merge --ff-only c3 2>err &&
+	test_path_is_missing .git/MERGE_HEAD &&
+	test_cmp expect err &&
+	test_must_fail git merge --ff-only c2 c3 2>err &&
+	test_path_is_missing .git/MERGE_HEAD &&
+	test_cmp expect err &&
 	git reset --hard c0 &&
 	git merge c3 &&
 	verify_head $c3
