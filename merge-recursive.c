@@ -1058,7 +1058,7 @@ static enum ll_merge_result merge_3way(struct merge_options *opt,
 		ll_opts.virtual_ancestor = 1;
 		ll_opts.variant = 0;
 	} else {
-		switch (opt->xc->recursive_variant) {
+		switch (opt->xc->variant) {
 		case MERGE_VARIANT_OURS:
 			ll_opts.variant = XDL_MERGE_FAVOR_OURS;
 			break;
@@ -1409,7 +1409,7 @@ static int merge_mode_and_contents(struct merge_options *opt,
 							&a->oid,
 							&b->oid);
 		} else if (S_ISLNK(a->mode)) {
-			switch (opt->xc->recursive_variant) {
+			switch (opt->xc->variant) {
 			case MERGE_VARIANT_NORMAL:
 				oidcpy(&result->blob.oid, &a->oid);
 				if (!oideq(&a->oid, &b->oid))
@@ -3722,8 +3722,8 @@ static int merge_start(struct merge_options *opt, struct tree *head)
 	assert(opt->show_rename_progress >= 0 && opt->show_rename_progress <= 1);
 
 	assert(opt->xc->xdl_opts >= 0);
-	assert(opt->xc->recursive_variant >= MERGE_VARIANT_NORMAL &&
-	       opt->xc->recursive_variant <= MERGE_VARIANT_THEIRS);
+	assert(opt->xc->variant >= MERGE_VARIANT_NORMAL &&
+	       opt->xc->variant <= MERGE_VARIANT_THEIRS);
 
 	assert(opt->oc.bo.verbosity >= 0 && opt->oc.bo.verbosity <= 5);
 	assert(opt->oc.bo.buffer_output <= 2);
