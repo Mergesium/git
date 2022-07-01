@@ -291,9 +291,9 @@ static int checkout_merged(int pos, const struct checkout *state,
 		is_null_oid(&threeway[CE_STAGE_BRANCH - 1]))
 		return error(_("path '%s' does not have necessary versions"), path);
 
-	read_mmblob(&ancestor, &threeway[CE_STAGE_ANCESTOR - 1]);
-	read_mmblob(&ours, &threeway[CE_STAGE_HEAD - 1]);
-	read_mmblob(&theirs, &threeway[CE_STAGE_BRANCH - 1]);
+	read_mmblob_deprecated(&ancestor, &threeway[CE_STAGE_ANCESTOR - 1]);
+	read_mmblob_deprecated(&ours, &threeway[CE_STAGE_HEAD - 1]);
+	read_mmblob_deprecated(&theirs, &threeway[CE_STAGE_BRANCH - 1]);
 
 	memset(&ll_opts, 0, sizeof(ll_opts));
 	git_config_get_bool("merge.renormalize", &renormalize);
