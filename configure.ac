@@ -734,7 +734,7 @@ AC_DEFUN([LIBINTL_SRC], [
 AC_LANG_PROGRAM([[
 #include <libintl.h>
 ]],[[
-char *msg = gettext("test");
+gettext("test");
 ]])])
 
 AC_MSG_CHECKING([if libc contains libintl])
