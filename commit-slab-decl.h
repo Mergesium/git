@@ -15,6 +15,8 @@ struct slabname {							\
 	elemtype **slab;						\
 }
 
+struct commit;
+
 /*
  * Statically initialize a commit slab named "var". Note that this
  * evaluates "stride" multiple times! Example:
@@ -24,6 +26,11 @@ struct slabname {							\
  */
 #define COMMIT_SLAB_INIT(stride, var) { \
 	COMMIT_SLAB_SIZE / sizeof(**((var).slab)) / (stride), \
+	(stride), 0, NULL \
+}
+
+#define COMMIT_SLAB_INIT_NEW(stride, elemtype) { \
+	COMMIT_SLAB_SIZE / sizeof(elemtype) / (stride), \
 	(stride), 0, NULL \
 }
 

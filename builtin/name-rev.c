@@ -39,14 +39,14 @@ static void disable_cutoff(void)
 }
 
 /* Cutoff searching any commits older than this one */
-static void set_commit_cutoff(struct commit *commit)
+static void set_commit_cutoff(struct repository *r, struct commit *commit)
 {
 
 	if (cutoff > commit->date)
 		cutoff = commit->date;
 
 	if (generation_cutoff) {
-		timestamp_t generation = commit_graph_generation(commit);
+		timestamp_t generation = commit_graph_generation(r, commit);
 
 		if (generation_cutoff > generation)
 			generation_cutoff = generation;
@@ -74,7 +74,7 @@ static int commit_is_before_cutoff(struct commit *commit)
 {
 	if (generation_cutoff < GENERATION_NUMBER_INFINITY)
 		return generation_cutoff &&
-			commit_graph_generation(commit) < generation_cutoff;
+			commit_graph_generation(the_repository, commit) < generation_cutoff;
 
 	return commit->date < cutoff;
 }
@@ -647,7 +647,7 @@ int cmd_name_rev(int argc, const char **argv, const char *prefix)
 		}
 
 		if (commit)
-			set_commit_cutoff(commit);
+			set_commit_cutoff(the_repository, commit);
 
 		if (peel_tag) {
 			if (!commit) {

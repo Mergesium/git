@@ -499,19 +499,20 @@ static int got_oid(struct upload_pack_data *data,
 	return do_got_oid(data, oid);
 }
 
-static int ok_to_give_up(struct upload_pack_data *data)
+static int ok_to_give_up(struct repository *r, struct upload_pack_data *data)
 {
 	timestamp_t min_generation = GENERATION_NUMBER_ZERO;
 
 	if (!data->have_obj.nr)
 		return 0;
 
-	return can_all_from_reach_with_flag(&data->want_obj, THEY_HAVE,
+	return can_all_from_reach_with_flag(r, &data->want_obj, THEY_HAVE,
 					    COMMON_KNOWN, data->oldest_have,
 					    min_generation);
 }
 
-static int get_common_commits(struct upload_pack_data *data,
+static int get_common_commits(struct repository *r,
+				  struct upload_pack_data *data,
 			      struct packet_reader *reader)
 {
 	struct object_id oid;
@@ -531,7 +532,7 @@ static int get_common_commits(struct upload_pack_data *data,
 			if (data->multi_ack == MULTI_ACK_DETAILED
 			    && got_common
 			    && !got_other
-			    && ok_to_give_up(data)) {
+			    && ok_to_give_up(r, data)) {
 				sent_ready = 1;
 				packet_write_fmt(1, "ACK %s ready\n", last_hex);
 			}
@@ -553,7 +554,7 @@ static int get_common_commits(struct upload_pack_data *data,
 			case -1: /* they have what we do not */
 				got_other = 1;
 				if (data->multi_ack
-				    && ok_to_give_up(data)) {
+				    && ok_to_give_up(r, data)) {
 					const char *hex = oid_to_hex(&oid);
 					if (data->multi_ack == MULTI_ACK_DETAILED) {
 						sent_ready = 1;
@@ -1386,7 +1387,7 @@ void upload_pack(const int advertise_refs, const int stateless_rpc,
 		if (data.want_obj.nr &&
 		    packet_reader_peek(&reader) != PACKET_READ_EOF) {
 			reader.options &= ~PACKET_READ_GENTLE_ON_EOF;
-			get_common_commits(&data, &reader);
+			get_common_commits(the_repository, &data, &reader);
 			create_pack_file(&data, NULL);
 		}
 	}
@@ -1599,7 +1600,7 @@ static int process_haves(struct upload_pack_data *data, struct oid_array *common
 	return 0;
 }
 
-static int send_acks(struct upload_pack_data *data, struct oid_array *acks)
+static int send_acks(struct repository *r, struct upload_pack_data *data, struct oid_array *acks)
 {
 	int i;
 
@@ -1614,7 +1615,7 @@ static int send_acks(struct upload_pack_data *data, struct oid_array *acks)
 				    oid_to_hex(&acks->oid[i]));
 	}
 
-	if (!data->wait_for_done && ok_to_give_up(data)) {
+	if (!data->wait_for_done && ok_to_give_up(r, data)) {
 		/* Send Ready */
 		packet_writer_write(&data->writer, "ready\n");
 		return 1;
@@ -1623,7 +1624,7 @@ static int send_acks(struct upload_pack_data *data, struct oid_array *acks)
 	return 0;
 }
 
-static int process_haves_and_send_acks(struct upload_pack_data *data)
+static int process_haves_and_send_acks(struct repository *r, struct upload_pack_data *data)
 {
 	struct oid_array common = OID_ARRAY_INIT;
 	int ret = 0;
@@ -1631,7 +1632,7 @@ static int process_haves_and_send_acks(struct upload_pack_data *data)
 	process_haves(data, &common);
 	if (data->done) {
 		ret = 1;
-	} else if (send_acks(data, &common)) {
+	} else if (send_acks(r, data, &common)) {
 		packet_writer_delim(&data->writer);
 		ret = 1;
 	} else {
@@ -1726,7 +1727,7 @@ int upload_pack_v2(struct repository *r, struct packet_reader *request)
 			}
 			break;
 		case FETCH_SEND_ACKS:
-			if (process_haves_and_send_acks(&data))
+			if (process_haves_and_send_acks(r, &data))
 				state = FETCH_SEND_PACK;
 			else
 				state = FETCH_DONE;

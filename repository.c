@@ -29,6 +29,7 @@ void initialize_the_repository(void)
 	the_repo.objects = raw_object_store_new();
 	the_repo.remote_state = remote_state_new();
 	the_repo.parsed_objects = parsed_object_pool_new();
+	init_commit_graph_data_slab(&the_repo.commit_graph_data_slab);
 
 	repo_set_hash_algo(&the_repo, GIT_HASH_SHA1);
 }
@@ -179,6 +180,7 @@ int repo_init(struct repository *repo,
 		goto error;
 
 	repo_set_hash_algo(repo, format.hash_algo);
+	init_commit_graph_data_slab(&repo->commit_graph_data_slab);
 
 	/* take ownership of format.partial_clone */
 	repo->repository_format_partial_clone = format.partial_clone;
@@ -300,6 +302,7 @@ void repo_clear(struct repository *repo)
 	repo_clear_path_cache(&repo->cached_paths);
 
 	clear_name_decorations(&repo->name_decoration);
+	clear_commit_graph_data_slab(&repo->commit_graph_data_slab);
 }
 
 int repo_read_index(struct repository *repo)

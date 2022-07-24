@@ -4648,6 +4648,10 @@ static void merge_ort_internal(struct merge_options *opt,
 	const char *ancestor_name;
 	struct strbuf merge_base_abbrev = STRBUF_INIT;
 
+	assert(opt->repo->commit_graph_data_slab.stride == 1);
+	assert(opt->repo->commit_graph_data_slab.slab_size);
+	assert(opt->repo->commit_graph_data_slab.stride == 1);
+	assert(opt->repo->commit_graph_data_slab.slab_size);
 	if (!merge_bases) {
 		merge_bases = get_merge_bases(h1, h2);
 		/* See merge-ort.h:merge_incore_recursive() declaration NOTE */

@@ -754,7 +754,7 @@ static int check_maybe_different_in_bloom_filter(struct rev_info *revs,
 	if (!revs->repo->objects->commit_graph)
 		return -1;
 
-	if (commit_graph_generation(commit) == GENERATION_NUMBER_INFINITY)
+	if (commit_graph_generation(revs->repo, commit) == GENERATION_NUMBER_INFINITY)
 		return -1;
 
 	filter = get_bloom_filter(revs->repo, commit);
@@ -3384,7 +3384,7 @@ static void explore_to_depth(struct rev_info *revs,
 	struct topo_walk_info *info = revs->topo_walk_info;
 	struct commit *c;
 	while ((c = prio_queue_peek(&info->explore_queue)) &&
-	       commit_graph_generation(c) >= gen_cutoff)
+	       commit_graph_generation(revs->repo, c) >= gen_cutoff)
 		explore_walk_step(revs);
 }
 
@@ -3402,7 +3402,7 @@ static void indegree_walk_step(struct rev_info *revs)
 
 	count_indegree_walked++;
 
-	explore_to_depth(revs, commit_graph_generation(c));
+	explore_to_depth(revs, commit_graph_generation(revs->repo, c));
 
 	for (p = c->parents; p; p = p->next) {
 		struct commit *parent = p->item;
@@ -3429,7 +3429,7 @@ static void compute_indegrees_to_depth(struct rev_info *revs,
 	struct topo_walk_info *info = revs->topo_walk_info;
 	struct commit *c;
 	while ((c = prio_queue_peek(&info->indegree_queue)) &&
-	       commit_graph_generation(c) >= gen_cutoff)
+	       commit_graph_generation(revs->repo, c) >= gen_cutoff)
 		indegree_walk_step(revs);
 }
 
@@ -3477,7 +3477,10 @@ static void init_topo_walk(struct rev_info *revs)
 	}
 
 	info->explore_queue.compare = compare_commits_by_gen_then_commit_date;
+	info->explore_queue.cb_data = revs->repo;
 	info->indegree_queue.compare = compare_commits_by_gen_then_commit_date;
+	info->indegree_queue.cb_data = revs->repo;
+
 
 	info->min_generation = GENERATION_NUMBER_INFINITY;
 	for (list = revs->commits; list; list = list->next) {
@@ -3490,7 +3493,7 @@ static void init_topo_walk(struct rev_info *revs)
 		test_flag_and_insert(&info->explore_queue, c, TOPO_WALK_EXPLORED);
 		test_flag_and_insert(&info->indegree_queue, c, TOPO_WALK_INDEGREE);
 
-		generation = commit_graph_generation(c);
+		generation = commit_graph_generation(revs->repo, c);
 		if (generation < info->min_generation)
 			info->min_generation = generation;
 
@@ -3558,7 +3561,7 @@ static void expand_topo_walk(struct rev_info *revs, struct commit *commit)
 		if (repo_parse_commit_gently(revs->repo, parent, 1) < 0)
 			continue;
 
-		generation = commit_graph_generation(parent);
+		generation = commit_graph_generation(revs->repo, parent);
 		if (generation < info->min_generation) {
 			info->min_generation = generation;
 			compute_indegrees_to_depth(revs, info->min_generation);
