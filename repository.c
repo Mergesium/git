@@ -15,7 +15,9 @@
 #include "promisor-remote.h"
 
 /* The main repository */
-static struct repository the_repo;
+static struct repository the_repo = {
+	.name_decoration = { "object names" },
+};
 struct repository *the_repository;
 struct index_state the_index;
 
@@ -296,6 +298,8 @@ void repo_clear(struct repository *repo)
 	}
 
 	repo_clear_path_cache(&repo->cached_paths);
+
+	clear_name_decorations(&repo->name_decoration);
 }
 
 int repo_read_index(struct repository *repo)

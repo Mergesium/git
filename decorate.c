@@ -81,3 +81,10 @@ void *lookup_decoration(struct decoration *n, const struct object *obj)
 			j = 0;
 	}
 }
+
+void decoration_clear(struct decoration *n)
+{
+	for(unsigned int i = 0; i < n->size; ++i)
+		free(n->entries[i].decoration);
+	free(n->entries);
+}
