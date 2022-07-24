@@ -787,7 +787,7 @@ static int dfs_on_ref(const char *refname,
 	if (!commit)
 		return 0;
 	if (parse_commit(commit) ||
-	    commit_graph_position(commit) != COMMIT_NOT_FROM_GRAPH)
+	    commit_graph_position(the_repository, commit) != COMMIT_NOT_FROM_GRAPH)
 		return 0;
 
 	data->num_not_in_graph++;
@@ -804,7 +804,7 @@ static int dfs_on_ref(const char *refname,
 
 		for (parent = commit->parents; parent; parent = parent->next) {
 			if (parse_commit(parent->item) ||
-			    commit_graph_position(parent->item) != COMMIT_NOT_FROM_GRAPH ||
+			    commit_graph_position(the_repository, parent->item) != COMMIT_NOT_FROM_GRAPH ||
 			    parent->item->object.flags & SEEN)
 				continue;
 

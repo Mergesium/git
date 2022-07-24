@@ -1478,7 +1478,8 @@ static void add_missing_tags(struct ref *src, struct ref **dst, struct ref ***ds
 			src_commits[nr_src_commits++] = commit;
 		}
 
-		found_commits = get_reachable_subset(sent_tips.tip, sent_tips.nr,
+		found_commits = get_reachable_subset(the_repository,
+							 sent_tips.tip, sent_tips.nr,
 						     src_commits, nr_src_commits,
 						     reachable_flag);
 

@@ -152,6 +152,7 @@ int write_commit_graph(struct object_directory *odb,
 int verify_commit_graph(struct repository *r, struct commit_graph *g, int flags);
 
 void close_commit_graph(struct raw_object_store *);
+void repo_close_commit_graph(struct repository *r, struct raw_object_store *o);
 void free_commit_graph(struct commit_graph *);
 
 /*
@@ -160,14 +161,9 @@ void free_commit_graph(struct commit_graph *);
  */
 void disable_commit_graph(struct repository *r);
 
-struct commit_graph_data {
-	uint32_t graph_pos;
-	timestamp_t generation;
-};
-
 /*
  * Commits should be parsed before accessing generation, graph positions.
  */
-timestamp_t commit_graph_generation(const struct commit *);
-uint32_t commit_graph_position(const struct commit *);
+timestamp_t commit_graph_generation(struct repository *r, const struct commit *);
+uint32_t commit_graph_position(struct repository *r, const struct commit *);
 #endif

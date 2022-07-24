@@ -2097,7 +2097,7 @@ void negotiate_using_fetch(const struct oid_array *negotiation_tips,
 
 				parse_commit_or_die(commit);
 				commit->object.flags |= COMMON;
-				generation = commit_graph_generation(commit);
+				generation = commit_graph_generation(the_repository, commit);
 				if (generation < min_generation)
 					min_generation = generation;
 			}
@@ -2109,7 +2109,8 @@ void negotiate_using_fetch(const struct oid_array *negotiation_tips,
 			die(_("unexpected 'ready' from remote"));
 		else
 			do_check_stateless_delimiter(stateless_rpc, &reader);
-		if (can_all_from_reach_with_flag(&nt_object_array, COMMON,
+		if (can_all_from_reach_with_flag(the_repository,
+						 &nt_object_array, COMMON,
 						 REACH_SCRATCH, 0,
 						 min_generation))
 			last_iteration = 1;
