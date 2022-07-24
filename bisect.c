@@ -241,7 +241,7 @@ static struct commit_list *best_bisection_sorted(struct commit_list *list, int n
 
 		strbuf_reset(&buf);
 		strbuf_addf(&buf, "dist=%d", array[i].distance);
-		add_name_decoration(DECORATION_NONE, buf.buf, obj);
+		repo_add_name_decoration(the_repository, DECORATION_NONE, buf.buf, obj);
 
 		p->item = array[i].commit;
 		if (i < cnt - 1)
