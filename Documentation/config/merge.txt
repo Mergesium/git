@@ -37,6 +37,11 @@ merge.conflictLabels::
   may contain more commits if the common ancestor and/or merge base
   are not tagged. Examples: "HEAD (v3.9..ff783aa)" and "v3.9.3..91000af"
 
+merge.reportConfig::
+	JSON configuration used by guided merge jsonreport,
+	decoded in merge.c:git_merge_config()
+	Current version: v=1
+
 merge.defaultToUpstream::
 	If merge is called without any commit argument, merge the upstream
 	branches configured for the current branch by using their last

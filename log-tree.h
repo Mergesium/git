@@ -11,6 +11,8 @@ struct decoration_filter {
 	struct string_list *include_ref_pattern;
 	struct string_list *exclude_ref_pattern;
 	struct string_list *exclude_ref_config_pattern;
+	unsigned int
+		skip_uncached : 1;
 };
 
 int parse_decorate_color_config(const char *var, const char *slot_name, const char *value);
@@ -33,6 +35,8 @@ void log_write_email_headers(struct rev_info *opt, struct commit *commit,
 			     int maybe_multipart);
 void load_ref_decorations(struct decoration_filter *filter, int flags);
 void load_only_head_decorations(struct repository *r);
+void load_only_tag_decorations(struct repository *r);
+void load_only_cached_decorations(struct repository *r);
 
 void fmt_output_commit(struct strbuf *, struct commit *, struct rev_info *);
 void fmt_output_subject(struct strbuf *, const char *subject, struct rev_info *);

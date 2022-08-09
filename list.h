@@ -36,6 +36,11 @@ struct list_head {
 	struct list_head *next, *prev;
 };
 
+struct counted_list {
+	struct list_head list;
+	unsigned count;
+};
+
 /* avoid conflicts with BSD-only sys/queue.h */
 #undef LIST_HEAD
 /* Define a variable with the head and tail of the list. */

@@ -5,6 +5,15 @@ Date:   Fri Apr 12 16:16:24 2013 +0200
 
     Merge across the rename
 
+Merge graph:
+    *   simple-2-g0469c60 (Thomas Rast) Merge across the rename (This Commit)
+    |\  
+    | * simple-2-g6ce3c4f (Thomas Rast) another simple change (Branch, tag: move-support)
+    | * simple-1-ge6da343 (Thomas Rast) move file
+    * | simple-1-gba227c6 (Thomas Rast) change on another line of history while rename happens (Merge Head)
+    |/  
+    * simple (Thomas Rast) change back to complete line (Common Ancestor, tag: simple)
+
 
 commit 6ce3c4ff690136099bb17e1a8766b75764726ea7
 Author: Thomas Rast <trast@student.ethz.ch>

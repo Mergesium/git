@@ -1713,6 +1713,8 @@ __git_color_moved_opts="no default plain blocks zebra dimmed-zebra"
 __git_color_moved_ws_opts="no ignore-space-at-eol ignore-space-change
 			ignore-all-space allow-indentation-change"
 
+__git_merge_graph_opts="purpose effect diagnosis summary full"
+
 __git_diff_common_options="--stat --numstat --shortstat --summary
 			--patch-with-stat --name-only --name-status --color
 			--no-color --color-words --no-renames --check
@@ -1735,6 +1737,7 @@ __git_diff_common_options="--stat --numstat --shortstat --summary
 			--textconv --no-textconv
 			--patch --no-patch
 			--anchored=
+			--merge-graph= --no-merge-graph
 "
 
 __git_diff_difftool_options="--cached --staged --pickaxe-all --pickaxe-regex
@@ -1760,6 +1763,10 @@ _git_diff ()
 		;;
 	--color-moved-ws=*)
 		__gitcomp "$__git_color_moved_ws_opts" "" "${cur##--color-moved-ws=}"
+		return
+		;;
+	--merge-graph=*)
+		__gitcomp "$__git_merge_graph_opts" "" "${cur##--merge-graph=}"
 		return
 		;;
 	--*)

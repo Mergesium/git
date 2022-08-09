@@ -13,6 +13,7 @@
 #include "worktree.h"
 #include "object-store.h"
 #include "pack-bitmap.h"
+#include "log-tree.h"
 
 struct connectivity_progress {
 	struct progress *progress;
@@ -204,6 +205,8 @@ void mark_reachable_objects(struct rev_info *revs, int mark_reflog,
 
 	cp.progress = progress;
 	cp.count = 0;
+
+	load_ref_decorations(NULL, DECORATE_SHORT_REFS);
 
 	bitmap_git = prepare_bitmap_walk(revs, 0);
 	if (bitmap_git) {

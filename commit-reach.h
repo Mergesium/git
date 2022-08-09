@@ -8,7 +8,22 @@ struct commit_list;
 struct ref_filter;
 struct object_id;
 struct object_array;
+struct merge_insight;
 
+/* Find the one revision that is most recently on both
+ * trunks histories, or the first commit on the head
+ * trunk if no common commits exist.
+ * A trunk history includes only direct descendants of
+ * a commit, and not commits merged into the trunk.
+ */
+struct commit *repo_get_merge_pivots(struct repository *r,
+					 struct commit *head,
+					 struct commit *branch,
+					 struct commit **base_ptr,
+					 struct merge_insight *insight);
+int repo_is_ancestor(struct repository *r,
+					 struct commit *commit,
+					 struct commit *base);
 struct commit_list *repo_get_merge_bases(struct repository *r,
 					 struct commit *rev1,
 					 struct commit *rev2);
@@ -107,4 +122,6 @@ struct commit_list *get_reachable_subset(struct repository *r,
 					 struct commit **to, int nr_to,
 					 unsigned int reachable_flag);
 
+void init_merge_insight(struct merge_insight *insight);
+void free_merge_insight(struct merge_insight *insight);
 #endif

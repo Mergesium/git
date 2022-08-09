@@ -91,7 +91,7 @@ static void set_commit_pos(struct repository *r, const struct object_id *oid)
 	struct commit *commit = lookup_commit(r, oid);
 
 	if (!commit)
-		return; /* should never happen, but be lenient */
+		return; /* should never happen, but be lenient: FIXME: No, do better on OOM while writing commit graph */
 
 	*commit_pos_at(&commit_pos, commit) = max_pos++;
 }
@@ -819,28 +819,6 @@ static struct commit_list **insert_parent_or_die(struct repository *r,
 }
 
 #define MERGED_UNRELATED_INITIAL_MERGE 0xffffffff
-
-struct commit *lookup_prev_merge(struct repository *r,
-	struct commit *c,
-	int parentnum,
-	unsigned *count)
-{
-	assert(c->object.parsed);
-	assert(c->parents);
-	assert(c->parents->next && "Argument c should be a merge commit");
-
-	uint32_t *data = get_merge_count_data(r, c);
-	assert(data);
-
-	data = (uint32_t *)(((char *)data) + parentnum * SIZEOF_MERGE_COUNT_ONDISK);
-	uint32_t prevpos = get_be32(data++);
-	*count = get_be32(data++);
-	if (prevpos == MERGED_UNRELATED_INITIAL_MERGE)
-		return NULL;
-
-	prev->c = find_commit_or_die(r, r->objects->commit_graph, prevpos);
-	return prev->c;
-}
 
 static void fill_commit_graph_info(struct repository *r,
 	struct commit *item, struct commit_graph *g, uint32_t pos)
