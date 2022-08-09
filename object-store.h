@@ -427,6 +427,8 @@ struct object_info {
  * nonzero).
  */
 #define OBJECT_INFO_SKIP_FETCH_OBJECT 32
+/* Do not read any objects from disk */
+#define OBJECT_INFO_SKIP_UNCACHED 64
 /*
  * This is meant for bulk prefetching of missing blobs in a partial
  * clone. Implies OBJECT_INFO_SKIP_FETCH_OBJECT and OBJECT_INFO_QUICK

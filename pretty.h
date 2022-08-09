@@ -43,6 +43,7 @@ struct pretty_print_context {
 	int expand_tabs_in_log;
 	int need_8bit_cte;
 	char *notes_message;
+	char *merge_graph;
 	struct reflog_walk_info *reflog_info;
 	struct rev_info *rev;
 	const char *output_encoding;
@@ -51,6 +52,7 @@ struct pretty_print_context {
 	struct ident_split *from_ident;
 	unsigned encode_email_headers:1;
 	struct pretty_print_describe_status *describe_status;
+	struct describe *tcid_slab;
 
 	/*
 	 * Fields below here are manipulated internally by pp_* functions and
@@ -75,6 +77,8 @@ struct userformat_want {
 	unsigned notes:1;
 	unsigned source:1;
 	unsigned decorate:1;
+	unsigned merge_graph:1;
+	unsigned describe:1;
 };
 void userformat_find_requirements(const char *fmt, struct userformat_want *w);
 

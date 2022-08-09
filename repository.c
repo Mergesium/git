@@ -9,6 +9,7 @@
 #include "config.h"
 #include "object.h"
 #include "lockfile.h"
+#include "refs.h"
 #include "remote.h"
 #include "submodule-config.h"
 #include "sparse-index.h"

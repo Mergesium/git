@@ -5,10 +5,12 @@
 #include "parse-options.h"
 #include "grep.h"
 #include "notes.h"
+#include "merge.h"
 #include "pretty.h"
 #include "diff.h"
 #include "commit-slab-decl.h"
 #include "list-objects-filter-options.h"
+#include "describe.h"
 
 /**
  * The revision walking API offers functions to build a list of revisions
@@ -87,6 +89,7 @@ struct rev_info {
 	/* Starting list */
 	struct commit_list *commits;
 	struct object_array pending;
+	struct object_array watch;
 	struct repository *repo;
 
 	/* Parents of shown commits */
@@ -186,6 +189,8 @@ struct rev_info {
 
 			/* for internal use only */
 			exclude_promisor_objects:1;
+	unsigned int simplify_by_flags;
+
 
 	/* Diff flags */
 	unsigned int
@@ -208,10 +213,13 @@ struct rev_info {
 
 	/* Format info */
 	int		show_notes;
+	int		show_merge_graph;
 	unsigned int	shown_one:1,
 			shown_dashes:1,
 			show_merge:1,
+			no_topical_commit_ids:1,
 			show_notes_given:1,
+			show_merge_graph_given:1,
 			show_signature:1,
 			pretty_given:1,
 			abbrev_commit:1,
@@ -282,6 +290,9 @@ struct rev_info {
 	/* notes-specific options: which refs to show */
 	struct display_notes_opt notes_opt;
 
+	/* merge-graph-specific options: which refs to show */
+	struct display_merge_graph_opt merge_graph_opt;
+
 	/* interdiff */
 	const struct object_id *idiff_oid1;
 	const struct object_id *idiff_oid2;
@@ -308,6 +319,8 @@ struct rev_info {
 	const char *break_bar;
 
 	struct revision_sources *sources;
+
+	struct describe *describe;
 
 	struct topo_walk_info *topo_walk_info;
 
@@ -417,6 +430,7 @@ const char *get_revision_mark(const struct rev_info *revs,
 void put_revision_mark(const struct rev_info *revs,
 		       const struct commit *commit);
 
+// #define mark_parents_uninteresting(r,c) assert((c)->object.flags & UNINTERESTING)
 void mark_parents_uninteresting(struct rev_info *revs, struct commit *commit);
 void mark_tree_uninteresting(struct repository *r, struct tree *tree);
 void mark_trees_uninteresting_sparse(struct repository *r, struct oidset *trees);

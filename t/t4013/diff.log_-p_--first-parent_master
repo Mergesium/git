@@ -6,6 +6,14 @@ Date:   Mon Jun 26 00:04:00 2006 +0000
 
     Merge branch 'side'
 
+Merge graph:
+    *   59d314a (A U Thor) Merge branch 'side' (This Commit, HEAD)
+    |\  
+    | * c7a2ab9 (A U Thor) Side (Branch)
+    * | 9a6d494 (A U Thor) Third (Merge Head)
+    |/  
+    * 444ac55 (A U Thor) Initial (Common Ancestor)
+
 diff --git a/dir/sub b/dir/sub
 index cead32e..992913c 100644
 --- a/dir/sub

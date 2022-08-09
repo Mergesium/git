@@ -495,6 +495,8 @@ int repo_parse_commit_internal(struct repository *r,
 		return -1;
 	if (item->object.parsed)
 		return 0;
+//fprintf(stderr, _("report from %s at %s:%i     LOAD %s\n"), __FUNCTION__, __FILE__, __LINE__,
+//	find_unique_abbrev(&item->object.oid, 7));
 	if (use_commit_graph && parse_commit_in_graph(r, item))
 		return 0;
 	buffer = repo_read_object_file(r, &item->object.oid, &type, &size);
@@ -523,9 +525,9 @@ int repo_parse_commit_gently(struct repository *r,
 	return repo_parse_commit_internal(r, item, quiet_on_missing, 1);
 }
 
-void parse_commit_or_die(struct commit *item)
+void repo_parse_commit_or_die(struct repository *r, struct commit *item)
 {
-	if (parse_commit(item))
+	if (repo_parse_commit(r, item))
 		die("unable to parse commit %s",
 		    item ? oid_to_hex(&item->object.oid) : "(null)");
 }
@@ -616,6 +618,11 @@ void free_commit_list(struct commit_list *list)
 {
 	while (list)
 		pop_commit(&list);
+}
+void free_parent_list(struct parent_list *list)
+{
+	while (list)
+		pop_parent(&list);
 }
 
 struct commit_list * commit_list_insert_by_date(struct commit *item, struct commit_list **list)
@@ -717,6 +724,17 @@ void clear_commit_marks(struct commit *commit, unsigned int mark)
 struct commit *pop_commit(struct commit_list **stack)
 {
 	struct commit_list *top = *stack;
+	struct commit *item = top ? top->item : NULL;
+
+	if (top) {
+		*stack = top->next;
+		free(top);
+	}
+	return item;
+}
+struct commit *pop_parent(struct parent_list **stack)
+{
+	struct parent_list *top = *stack;
 	struct commit *item = top ? top->item : NULL;
 
 	if (top) {
@@ -1624,6 +1642,17 @@ struct commit_list **commit_list_append(struct commit *commit,
 	return &new_commit->next;
 }
 
+struct parent_list **parent_list_append(struct commit *commit,
+					struct parent_list **next, unsigned parentnum)
+{
+	struct parent_list *new_commit = xmalloc(sizeof(struct parent_list));
+	new_commit->item = commit;
+	new_commit->parentnum = parentnum;
+	*next = new_commit;
+	new_commit->next = NULL;
+	return &new_commit->next;
+}
+
 const char *find_header_mem(const char *msg, size_t len,
 			const char *key, size_t *out_len)
 {
@@ -1726,4 +1755,20 @@ int run_commit_hook(int editor_is_used, const char *index_file,
 
 	opt.invoked_hook = invoked_hook;
 	return run_hooks_opt(name, &opt);
+}
+
+void clear_commit_tuples(struct counted_list *pairs)
+{
+	struct list_head *i, *p;
+	list_for_each_safe(i, p, &pairs->list)
+		free(list_entry(i, struct commit_tuple, list));
+	pairs->count = 0;
+	INIT_LIST_HEAD(&pairs->list);
+}
+
+char *chex(const struct commit *c)
+{
+	char *str = oid_to_hex(&c->object.oid);
+	str[7] = '\0';
+	return str;
 }

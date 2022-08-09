@@ -31,6 +31,22 @@ include::rev-list-options.txt[]
 
 include::pretty-formats.txt[]
 
+--merge-graph[=purpose|effect|summary|diagnosis|full]::
+--no-merge-graph::
+	A merge graph is output by default when a commit is shown which is a merge commit.
+	"--no-merge-graph" can be used to disable this graph, and "--merge-graph=..."  can be
+	used to change the format of the graph displayed, as detailed in the
+	<<_merge_graph,MERGE GRAPH>> section. When '=<format>' part is omitted, it defaults to 'summary'.
+	This default can be configured using the <<_format_mergegraph,format.mergegraph>> configuration option
+	(See <<_configuration,CONFIGURATION>> section).
+
+include::merge-graph.txt[]
+
+CONFIGURATION
+-------------
+
+include::merge-graph-configuration.txt[]
+
 EXAMPLES
 --------
 

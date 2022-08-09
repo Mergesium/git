@@ -9,6 +9,7 @@
 #include "string-list.h"
 #include "pretty.h"
 #include "commit-slab.h"
+#include "list.h"
 
 #define COMMIT_NOT_FROM_GRAPH 0xFFFFFFFF
 #define COMMIT_FRESHLY_ADDED 0xFFFFFFFE
@@ -17,9 +18,56 @@
 #define GENERATION_NUMBER_ZERO 0
 #define GENERATION_NUMBER_V2_OFFSET_MAX ((1ULL << 31) - 1)
 
+union tuple_flags {
+	struct {
+		unsigned int update: 1;
+		unsigned int id: 10;
+		unsigned int updateid: 10;
+	} topic, generic;
+	struct {
+		unsigned int adapted: 1;
+		unsigned id: 10;
+		unsigned parentnum : 10;
+	} backport;
+	struct {
+		unsigned parentnum : 10;
+	} prevmerge;
+	struct {
+		unsigned int _unused: 1;
+		unsigned id : 10;
+		unsigned mergenum : 10;
+	} draftttt;
+	// unsigned id: 10;
+	// struct {
+	// 	unsigned int exit : 1;
+	// } subtopic;
+};
+
+struct commit_tuple {
+	struct commit *at, *from;
+	union tuple_flags flags;
+	struct list_head list;
+	/**
+	 * @brief  Cache generation number so twalk doesn't need
+	 *			to look it up again.
+	 *
+	 * @details Also tells whether the sequence (head) tree entry
+	 * marks an exit/branch (anchor_seq == node->gen) or
+	 * an entry/merge (anchor_seq == node->gen). This could
+	 * be replaced with a 1-bit flag per pivot_info
+	 */
+	timestamp_t anchor_seq;
+};
+
 struct commit_list {
 	struct commit *item;
 	struct commit_list *next;
+};
+
+struct parent_list {
+	struct commit *item;
+	unsigned parentnum;
+	struct parent_list *next;
 };
 
 /*
@@ -54,12 +102,16 @@ struct name_decoration {
 
 enum decoration_type {
 	DECORATION_NONE = 0,
+#ifdef DESCRIBE_AUTO_DECORATIONS
+	DESCRIBE_DECORATION_AUTO = DECORATION_NONE,
+#endif
 	DECORATION_REF_LOCAL,
 	DECORATION_REF_REMOTE,
 	DECORATION_REF_TAG,
 	DECORATION_REF_STASH,
 	DECORATION_REF_HEAD,
 	DECORATION_GRAFTED,
+	DECORATION_LABEL,
 };
 
 void repo_add_name_decoration(struct repository *r, enum decoration_type type, const char *name, struct object *obj);
@@ -69,7 +121,7 @@ void repo_add_name_decoration(struct repository *r, enum decoration_type type, c
  * store
  */
 const struct name_decoration *repo_lookup_name_decoration(struct repository *r, const struct object *obj);
-
+// void clear_name_decorations(struct decoration *d);
 
 struct commit *lookup_commit(struct repository *r, const struct object_id *oid);
 struct commit *lookup_commit_reference(struct repository *r,
@@ -114,7 +166,8 @@ static inline int same_commit(struct commit *a, struct commit *b)
 #define parse_commit(item) repo_parse_commit(the_repository, item)
 #endif
 
-void parse_commit_or_die(struct commit *item);
+void repo_parse_commit_or_die(struct repository *r, struct commit *item);
+#define parse_commit_or_die(item) repo_parse_commit_or_die(the_repository,(item))
 
 struct buffer_slab;
 struct buffer_slab *allocate_commit_buffer_slab(void);
@@ -190,6 +243,8 @@ int commit_list_contains(struct commit *item,
 			 struct commit_list *list);
 struct commit_list **commit_list_append(struct commit *commit,
 					struct commit_list **next);
+struct parent_list **parent_list_append(struct commit *commit,
+					struct parent_list **next, unsigned parentnum);
 unsigned commit_list_count(const struct commit_list *l);
 struct commit_list *commit_list_insert_by_date(struct commit *item,
 				    struct commit_list **list);
@@ -202,6 +257,7 @@ struct commit_list *copy_commit_list(struct commit_list *list);
 struct commit_list *reverse_commit_list(struct commit_list *list);
 
 void free_commit_list(struct commit_list *list);
+void free_parent_list(struct parent_list *list);
 
 struct rev_info; /* in revision.h, it circularly uses enum cmit_fmt */
 
@@ -226,6 +282,7 @@ struct commit *pop_most_recent_commit(struct commit_list **list,
 				      unsigned int mark);
 
 struct commit *pop_commit(struct commit_list **stack);
+struct commit *pop_parent(struct parent_list **stack);
 
 void clear_commit_marks(struct commit *commit, unsigned int mark);
 void clear_commit_marks_many(int nr, struct commit **commit, unsigned int mark);
@@ -341,15 +398,6 @@ void set_merge_remote_desc(struct commit *commit,
  */
 struct commit *get_merge_parent(const char *name);
 
-/*
- * Give a commit and a parent (by number), return the previously merged
- * commit and its generation number (into *count)
- */
-struct commit *lookup_prev_merge(struct repository *r,
-	struct commit *c,
-	int parentnum,
-	unsigned *count);
-
 int parse_signed_commit(const struct commit *commit,
 			struct strbuf *message, struct strbuf *signature,
 			const struct git_hash_algo *algop);
@@ -408,5 +456,9 @@ int parse_buffer_signed_by_header(const char *buffer,
 				  struct strbuf *payload,
 				  struct strbuf *signature,
 				  const struct git_hash_algo *algop);
+
+void clear_commit_tuples(struct counted_list *tuples);
+
+char *chex(const struct commit *c);
 
 #endif /* COMMIT_H */

@@ -55,6 +55,8 @@ static int use_mailmap_config = 1;
 static const char *fmt_patch_subject_prefix = "PATCH";
 static int fmt_patch_name_max = FORMAT_PATCH_NAME_MAX_DEFAULT;
 static const char *fmt_pretty;
+static int show_merge_graph;
+
 
 static const char * const builtin_log_usage[] = {
 	N_("git log [<options>] [<revision-range>] [[--] <path>...]"),
@@ -175,6 +177,7 @@ static void cmd_log_init_finish(int argc, const char **argv, const char *prefix,
 						      &decorate_refs_exclude,
 						      &decorate_refs_exclude_config};
 	static struct revision_sources revision_sources;
+	static struct describe describe;
 
 	const struct option builtin_log_options[] = {
 		OPT__QUIET(&quiet, N_("suppress diff output")),
@@ -220,6 +223,8 @@ static void cmd_log_init_finish(int argc, const char **argv, const char *prefix,
 		rev->show_notes = 1;
 	if (rev->show_notes)
 		load_display_notes(&rev->notes_opt);
+	if (!rev->show_merge_graph_given && (!rev->pretty_given || w.merge_graph))
+		rev->show_merge_graph = rev->merge_graph_opt.format != MERGE_GRAPH_OFF;
 
 	if ((rev->diffopt.pickaxe_opts & DIFF_PICKAXE_KINDS_MASK) ||
 	    rev->diffopt.filter || rev->diffopt.flags.follow_renames)
@@ -228,6 +233,11 @@ static void cmd_log_init_finish(int argc, const char **argv, const char *prefix,
 	if (source || w.source) {
 		init_revision_sources(&revision_sources);
 		rev->sources = &revision_sources;
+	}
+	if (w.describe) {
+		/* FIXME: Where is this free()'d? */
+		init_describe_slab(&describe);
+		rev->describe = &describe;
 	}
 
 	if (mailmap) {
@@ -279,7 +289,8 @@ static void cmd_log_init_finish(int argc, const char **argv, const char *prefix,
 			rev->show_decorations = 1;
 
 		load_ref_decorations(&decoration_filter, decoration_style);
-	}
+	} else if (w.describe | rev->show_merge_graph)
+		load_only_tag_decorations(rev->repo);
 
 	if (rev->line_level_traverse)
 		line_log_init(rev, line_cb.prefix, &line_cb.args);
@@ -476,11 +487,31 @@ static int cmd_log_walk(struct rev_info *rev)
 		rev->remerge_objdir = NULL;
 	}
 	clear_revisions(rev);
+	free_describe_slab(rev->describe);
 	if (rev->diffopt.output_format & DIFF_FORMAT_CHECKDIFF &&
 	    rev->diffopt.flags.check_failed) {
 		return 02;
 	}
 	return diff_result_code(&rev->diffopt, 0);
+}
+
+static int git_merge_graph_config(const char *var, const char *value, void *cb)
+{
+	struct display_merge_graph_opt *opt = cb;
+
+	if (!strcmp(var, "format.mergegraph")) {
+		int val;
+		val = parse_merge_graph_format(value);
+		if (val < 0) {
+			return error("%s: unrecognized %s", var, value);
+		}
+		if (val)
+			enable_display_merge_graph(opt, &show_merge_graph, val);
+		else
+			disable_display_merge_graph(opt, &show_merge_graph);
+		return 0;
+	}
+	return 0;
 }
 
 static int git_log_config(const char *var, const char *value, void *cb)
@@ -665,6 +696,8 @@ int cmd_show(int argc, const char **argv, const char *prefix)
 
 	memset(&match_all, 0, sizeof(match_all));
 	repo_init_revisions(the_repository, &rev, prefix);
+	init_display_merge_graph(&rev.merge_graph_opt, DEFAULT_MERGE_FORMAT_SHOW);
+	git_config(git_merge_graph_config, &rev.merge_graph_opt);
 	git_config(grep_config, &rev.grep_filter);
 
 	rev.always_show_header = 1;
@@ -771,8 +804,8 @@ static void log_setup_revisions_tweak(struct rev_info *rev,
 
 	if (rev->first_parent_only)
 		diff_merges_default_to_first_parent(rev);
-	if (rev->diffopt.output_format & (~DIFF_FORMAT_NO_OUTPUT))
-		rev->merges_imply_patch |= !!rev->first_parent_only;
+	rev->show_merge_graph = 0;
+	rev->show_merge_graph_given = 0;
 }
 
 int cmd_log(int argc, const char **argv, const char *prefix)
@@ -784,6 +817,8 @@ int cmd_log(int argc, const char **argv, const char *prefix)
 	git_config(git_log_config, NULL);
 
 	repo_init_revisions(the_repository, &rev, prefix);
+	init_display_merge_graph(&rev.merge_graph_opt, DEFAULT_MERGE_FORMAT_LOG);
+	git_config(git_merge_graph_config, &rev.merge_graph_opt);
 	git_config(grep_config, &rev.grep_filter);
 
 	rev.always_show_header = 1;
@@ -1873,6 +1908,7 @@ int cmd_format_patch(int argc, const char **argv, const char *prefix)
 	init_display_notes(&notes_opt);
 	git_config(git_format_config, NULL);
 	repo_init_revisions(the_repository, &rev, prefix);
+	git_config(git_merge_graph_config, &rev.merge_graph_opt);
 	git_config(grep_config, &rev.grep_filter);
 
 	rev.show_notes = show_notes;
