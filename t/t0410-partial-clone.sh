@@ -674,9 +674,12 @@ test_expect_success 'fetching of missing objects from an HTTP server' '
 	HASH=$(git -C repo rev-parse foo) &&
 	rm -rf repo/.git/objects/* &&
 
+	git -C "$SERVER" config uploadpack.allowFilter true &&
+
 	git -C repo config core.repositoryformatversion 1 &&
 	git -C repo config extensions.partialclone "origin" &&
-	git -C repo cat-file -p "$HASH" &&
+	git -C repo cat-file -p "$HASH" 2>err &&
+	test_must_be_empty err &&
 
 	# Ensure that the .promisor file is written, and check that its
 	# associated packfile contains the object
