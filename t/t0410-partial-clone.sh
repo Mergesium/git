@@ -660,6 +660,42 @@ test_expect_success 'lazy-fetch when accessing object not in the_repository' '
 	! grep "[?]$FILE_HASH" out
 '
 
+test_expect_success '(regression) bad local behaviour fetching old promised commit' '
+	# When fetching a promised commit which is not the HEAD, and is missing
+	# from the local object store, the promisor logic gets stuck in a state
+	# where it infinitely repeats the git-upload-pack request from the server
+	#
+	# In local mode, eventually the inner process fails with "fatal: unable to fork"
+	# and then git show outputs the expected commit, but it is wrong that it
+	# only returns because it has chewed up all available resources.
+	# In HTTP mode, below, it hammers the server continuously.
+
+	rm -rf full partial.git &&
+	test_create_repo full &&
+	test_commit -C full create-a-file file.txt &&
+	test_commit -C full create-2-file file2.txt &&
+	test_commit -C full create-3-file file3.txt &&
+
+	test_config -C full uploadpack.allowfilter 1 &&
+	test_config -C full uploadpack.allowanysha1inwant 1 &&
+	old_commit=$(git -C full rev-parse HEAD~2) &&
+	head_commit=$(git -C full rev-parse HEAD) &&
+
+
+	git init --bare partial.git &&
+	git -C partial.git fetch --filter=blob:none --write-commit-graph "file://$(pwd)/full" "HEAD" "refs/tags/*:refs/rtags/*" &&
+
+	# fetching the promised HEAD is ok
+	timeout 5 git -C partial.git show -s $head_commit &&
+
+	rm partial.git/objects/pack/* &&
+
+	# fetching the promised non-HEAD gets stuck
+	# This would be an infinite loop if not for the timeout
+	timeout 5 git -C partial.git show -s $old_commit 2>err &&
+	test_must_be_empty err
+'
+
 . "$TEST_DIRECTORY"/lib-httpd.sh
 start_httpd
 
@@ -688,6 +724,43 @@ test_expect_success 'fetching of missing objects from an HTTP server' '
 	IDX=$(sed "s/promisor$/idx/" promisorlist) &&
 	git verify-pack --verbose "$IDX" >out &&
 	grep "$HASH" out
+'
+
+test_expect_success '(regression) bad HTTP behaviour fetching old promised commit' '
+	# When fetching a promised commit which is not the HEAD, and is missing
+	# from the local object store, the promisor logic gets stuck in a state
+	# where it infinitely repeats the git-upload-pack request from the server
+
+	reponame="behaviour.$test_count" &&
+	SERVER="$HTTPD_DOCUMENT_ROOT_PATH/$reponame" &&
+	rm -rf "$SERVER" partial.git &&
+	test_create_repo "$SERVER" &&
+
+	# This regression/bug is not affected by the server allowing filtering
+	git -C "$SERVER" config uploadpack.allowFilter true &&
+	test_commit -C "$SERVER" foo &&
+	test_commit -C "$SERVER" create-a-file file.txt &&
+	test_commit -C "$SERVER" create-2-file file2.txt &&
+	test_commit -C "$SERVER" create-3-file file3.txt &&
+	git -C "$SERVER" repack -a -d --write-bitmap-index &&
+	old_commit=$(git -C "$SERVER" rev-parse HEAD~2) &&
+	head_commit=$(git -C "$SERVER" rev-parse HEAD) &&
+
+	git init --bare partial.git &&
+	# git -C partial.git fetch --verbose --keep --no-tags --prune --filter=blob:none --write-commit-graph $HTTPD_URL/smart/$reponame &&
+
+	git -C partial.git fetch --filter=blob:none --write-commit-graph $HTTPD_URL/smart/$reponame "HEAD" "refs/tags/*:refs/rtags/*" &&
+
+	rm partial.git/objects/pack/* &&
+
+	# fetching the promised HEAD is ok
+	timeout 5 git -C partial.git show -s $head_commit &&
+
+	rm partial.git/objects/pack/* &&
+
+	# fetching the promised non-HEAD gets stuck
+	# This would be an infinite loop if not for the timeout
+	timeout 5 git -C partial.git show -s $old_commit
 '
 
 # DO NOT add non-httpd-specific tests here, because the last part of this
