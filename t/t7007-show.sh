@@ -167,4 +167,22 @@ test_expect_success 'show --graph is forbidden' '
   test_must_fail git show --graph HEAD
 '
 
+test_expect_success 'does not cause unnecessary promise fill' '
+	test_tick=1112912413 &&
+	git init promisor &&
+	cd promisor &&
+	test_commit main1 &&
+	echo $test_tick &&
+	test_commit main2 &&
+	mid=$(git rev-parse HEAD) &&
+	test_commit main3 &&
+	cd .. &&
+	git clone promisor promised &&
+	cd promised &&
+	git config remote.origin.promisor true &&
+	rm  .git/objects/a3/c9d20a8e982c99e327db976b77c69d84cd6397 &&
+	git --no-pager show -s $mid 2>err &&
+	test_must_be_empty err
+'
+
 test_done
