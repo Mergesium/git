@@ -13,6 +13,7 @@
 #include "submodule-config.h"
 #include "sparse-index.h"
 #include "promisor-remote.h"
+#include "merge-count.h"
 
 /* The main repository */
 static struct repository the_repo = {
@@ -30,6 +31,7 @@ void initialize_the_repository(void)
 	the_repo.remote_state = remote_state_new();
 	the_repo.parsed_objects = parsed_object_pool_new();
 	init_commit_graph_data_slab(&the_repo.commit_graph_data_slab);
+	init_merge_counts(&the_repo.merge_count_slab);
 
 	repo_set_hash_algo(&the_repo, GIT_HASH_SHA1);
 }

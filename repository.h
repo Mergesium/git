@@ -33,6 +33,7 @@ struct repo_settings {
 
 	int core_commit_graph;
 	int commit_graph_read_changed_paths;
+	int commit_graph_read_merge_counts;
 	int gc_write_commit_graph;
 	int fetch_write_commit_graph;
 	int command_requires_full_index;
@@ -67,6 +68,17 @@ struct commit_graph_data {
 };
 
 define_shared_commit_slab(commit_graph_data_slab, struct commit_graph_data);
+
+struct merge_count {
+	/* previously merged commit */
+	struct commit *prev_merge;
+	/* The generation of this merge. Counts up every time the remote
+	 * branch is merged into "this" branch
+	 */
+	unsigned int gen;
+};
+
+declare_commit_slab(merge_count_slab, void *);
 
 struct repository {
 	/* Environment */
@@ -171,6 +183,8 @@ struct repository {
 	struct decoration name_decoration;
 
 	struct commit_graph_data_slab commit_graph_data_slab;
+
+	struct merge_count_slab merge_count_slab;
 
 	/* Configurations */
 

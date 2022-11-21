@@ -11,6 +11,7 @@
 #include "commit-slab.h"
 
 #define COMMIT_NOT_FROM_GRAPH 0xFFFFFFFF
+#define COMMIT_FRESHLY_ADDED 0xFFFFFFFE
 #define GENERATION_NUMBER_INFINITY ((1ULL << 63) - 1)
 #define GENERATION_NUMBER_V1_MAX 0x3FFFFFFF
 #define GENERATION_NUMBER_ZERO 0
@@ -339,6 +340,15 @@ void set_merge_remote_desc(struct commit *commit,
  * to allow callers to tell if we are told to merge a tag.
  */
 struct commit *get_merge_parent(const char *name);
+
+/*
+ * Give a commit and a parent (by number), return the previously merged
+ * commit and its generation number (into *count)
+ */
+struct commit *lookup_prev_merge(struct repository *r,
+	struct commit *c,
+	int parentnum,
+	unsigned *count);
 
 int parse_signed_commit(const struct commit *commit,
 			struct strbuf *message, struct strbuf *signature,
