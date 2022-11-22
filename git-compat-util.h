@@ -1497,4 +1497,9 @@ void sleep_millisec(int millisec);
  */
 int csprng_bytes(void *buf, size_t len);
 
+/*
+ * Base compare logic, returns -1, 0 or +1 if the first argument is less than,
+ * equal or greater than the second, respectively.
+ */
+#define CMP(a,b) (((a)>(b)) - ((a)<(b)))
 #endif

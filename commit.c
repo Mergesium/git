@@ -770,11 +770,7 @@ int compare_commits_by_author_date(const void *a_, const void *b_,
 	timestamp_t b_date = *(author_date_slab_at(author_date, b));
 
 	/* newer commits with larger date first */
-	if (a_date < b_date)
-		return 1;
-	else if (a_date > b_date)
-		return -1;
-	return 0;
+	return CMP(b_date, a_date);
 }
 
 int compare_commits_by_gen_then_commit_date(const void *a_, const void *b_, void *r_)
@@ -786,28 +782,12 @@ int compare_commits_by_gen_then_commit_date(const void *a_, const void *b_, void
 			  generation_b = commit_graph_generation(r, b);
 
 	/* newer commits first */
-	if (generation_a < generation_b)
-		return 1;
-	else if (generation_a > generation_b)
-		return -1;
+	int cmp = CMP(generation_b, generation_a);
+	if (cmp)
+		return cmp;
 
 	/* use date as a heuristic when generations are equal */
-	if (a->date < b->date)
-		return 1;
-	else if (a->date > b->date)
-		return -1;
-	return 0;
-}
-
-int compare_commits_by_commit_date(const void *a_, const void *b_, void *unused)
-{
-	const struct commit *a = a_, *b = b_;
-	/* newer commits with larger date first */
-	if (a->date < b->date)
-		return 1;
-	else if (a->date > b->date)
-		return -1;
-	return 0;
+	return CMP(b->date, a->date);
 }
 
 /*
