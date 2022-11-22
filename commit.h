@@ -378,7 +378,12 @@ int compare_commits_by_author_date(const void *a_, const void *b_, void *unused)
 void verify_merge_signature(struct commit *commit, int verbose,
 			    int check_trust);
 
-int compare_commits_by_commit_date(const void *a_, const void *b_, void *unused);
+static inline int compare_commits_by_commit_date(const void *a_, const void *b_, void *unused)
+{
+	/* newer commits with larger date first */
+	return CMP(((struct commit *)b_)->date, ((struct commit *)a_)->date);
+}
+
 int compare_commits_by_gen_then_commit_date(const void *a_, const void *b_, void *unused);
 
 LAST_ARG_MUST_BE_NULL

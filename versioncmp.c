@@ -19,6 +19,7 @@
 #define  S_Z    0x9
 
 /* result_type: CMP: return diff; LEN: compare using len_diff/diff */
+#undef	 CMP
 #define  CMP    2
 #define  LEN    3
 
