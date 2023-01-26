@@ -5357,13 +5357,13 @@ int sequencer_make_script(struct repository *r, struct strbuf *out, int argc,
 	struct commit *commit;
 	int keep_empty = flags & TODO_LIST_KEEP_EMPTY;
 	const char *insn = flags & TODO_LIST_ABBREVIATE_CMDS ? "p" : "pick";
-	int rebase_merges = flags & TODO_LIST_REBASE_MERGES;
+	int remove_merges = flags & TODO_LIST_REMOVE_MERGES;
 	int reapply_cherry_picks = flags & TODO_LIST_REAPPLY_CHERRY_PICKS;
 	int skipped_commit = 0;
 
 	repo_init_revisions(r, &revs, NULL);
 	revs.verbose_header = 1;
-	if (!rebase_merges)
+	if (remove_merges)
 		revs.max_parents = 1;
 	revs.cherry_mark = !reapply_cherry_picks;
 	revs.limited = 1;
@@ -5371,6 +5371,7 @@ int sequencer_make_script(struct repository *r, struct strbuf *out, int argc,
 	revs.right_only = 1;
 	revs.sort_order = REV_SORT_IN_GRAPH_ORDER;
 	revs.topo_order = 1;
+	revs.first_parent_only = 0;
 
 	revs.pretty_given = 1;
 	git_config_get_string("rebase.instructionFormat", &format);
@@ -5389,7 +5390,7 @@ int sequencer_make_script(struct repository *r, struct strbuf *out, int argc,
 	if (prepare_revision_walk(&revs) < 0)
 		return error(_("make_script: error preparing revisions"));
 
-	if (rebase_merges)
+	if (!remove_merges)
 		return make_script_with_merges(&pp, &revs, out, flags);
 
 	while ((commit = get_revision(&revs))) {
