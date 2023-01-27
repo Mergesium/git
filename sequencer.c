@@ -5113,7 +5113,6 @@ static int make_script_with_merges(struct pretty_print_context *pp,
 				   unsigned flags)
 {
 	int keep_empty = flags & TODO_LIST_KEEP_EMPTY;
-	int rebase_cousins = flags & TODO_LIST_REBASE_COUSINS;
 	int root_with_onto = flags & TODO_LIST_ROOT_WITH_ONTO;
 	int skipped_commit = 0;
 	struct strbuf buf = STRBUF_INIT, oneline = STRBUF_INIT;
@@ -5294,7 +5293,7 @@ static int make_script_with_merges(struct pretty_print_context *pp,
 
 		if (!commit)
 			strbuf_addf(out, "%s %s\n", cmd_reset,
-				    rebase_cousins || root_with_onto ?
+				    root_with_onto ?
 				    "onto" : "[new root]");
 		else {
 			const char *to = NULL;
@@ -5303,9 +5302,6 @@ static int make_script_with_merges(struct pretty_print_context *pp,
 					   &commit->object.oid);
 			if (entry)
 				to = entry->string;
-			else if (!rebase_cousins)
-				to = label_oid(&commit->object.oid, NULL,
-					       &state);
 
 			if (!to || !strcmp(to, "onto"))
 				strbuf_addf(out, "%s onto\n", cmd_reset);

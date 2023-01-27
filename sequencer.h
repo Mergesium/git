@@ -145,12 +145,7 @@ int sequencer_remove_state(struct replay_opts *opts);
 #define TODO_LIST_ABBREVIATE_CMDS (1U << 2)
 /* was #define TODO_LIST_REBASE_MERGES (1U << 3) */
 #define TODO_LIST_REMOVE_MERGES (1U << 4)
-/*
- * When rebasing merges, commits that do have the base commit as ancestor
- * ("cousins") are *not* rebased onto the new base by default. If those
- * commits should be rebased onto the new base, this flag needs to be passed.
- */
-#define TODO_LIST_REBASE_COUSINS (1U << 4)
+/* removed #define TODO_LIST_REBASE_COUSINS (1U << 4) */
 #define TODO_LIST_APPEND_TODO_HELP (1U << 5)
 /*
  * When generating a script that rebases merges with `--root` *and* with
