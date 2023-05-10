@@ -228,4 +228,6 @@ void sequencer_post_commit_cleanup(struct repository *r, int verbose);
 int sequencer_get_last_command(struct repository* r,
 			       enum replay_action *action);
 int sequencer_determine_whence(struct repository *r, enum commit_whence *whence);
+int sequencer_is_dupe();
+
 #endif /* SEQUENCER_H */
