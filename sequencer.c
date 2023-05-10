@@ -149,6 +149,12 @@ static GIT_PATH_FUNC(rebase_path_squash_onto, "rebase-merge/squash-onto")
 static GIT_PATH_FUNC(rebase_path_refs_to_delete, "rebase-merge/refs-to-delete")
 
 /*
+ * The path of the file indicating the current pick or merge is a duplicate
+ * of another already in HEAD. It's a 0-length flag file.
+ */
+static GIT_PATH_FUNC(rebase_path_dupe, "rebase-merge/dupe")
+
+/*
  * The following files are written by git-rebase just after parsing the
  * command-line.
  */
@@ -4036,6 +4042,9 @@ static int do_merge(struct repository *r,
 		r->index = swap_index;
 	}
 
+	if (ret) {
+		write_file(rebase_path_dupe(), "%s", "");
+	}
 	rollback_lock_file(&lock);
 	if (ret)
 		repo_rerere(r, opts->allow_rerere_auto);
@@ -4336,6 +4345,7 @@ static int pick_commits(struct repository *r,
 			unlink(rebase_path_author_script());
 			unlink(rebase_path_stopped_sha());
 			unlink(rebase_path_amend());
+			unlink(rebase_path_dupe());
 			unlink(git_path_merge_head(r));
 			unlink(git_path_auto_merge(r));
 			delete_ref(NULL, "REBASE_HEAD", NULL, REF_NO_DEREF);
@@ -4740,6 +4750,7 @@ static int commit_staged_changes(struct repository *r,
 			   opts, flags))
 		return error(_("could not commit staged changes."));
 	unlink(rebase_path_amend());
+	unlink(rebase_path_dupe());
 	unlink(git_path_merge_head(r));
 	unlink(git_path_auto_merge(r));
 	if (final_fixup) {
@@ -5904,7 +5915,16 @@ int sequencer_determine_whence(struct repository *r, enum commit_whence *whence)
 			*whence = FROM_CHERRY_PICK_SINGLE;
 
 		return 1;
+	} else if (file_exists(git_path_merge_head(r))) {
+		*whence = FROM_REBASE_MERGE;
+		return 1;
 	}
 
+
 	return 0;
+}
+
+int sequencer_is_dupe()
+{
+	return file_exists(rebase_path_dupe());
 }

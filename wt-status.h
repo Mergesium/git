@@ -38,6 +38,7 @@ enum show_ignored_type {
 enum commit_whence {
 	FROM_COMMIT,     /* normal */
 	FROM_MERGE,      /* commit came from merge */
+	FROM_REBASE_MERGE, /* merge done during a rebase */
 	FROM_CHERRY_PICK_SINGLE, /* commit came from cherry-pick */
 	FROM_CHERRY_PICK_MULTI, /* commit came from a sequence of cherry-picks */
 	FROM_REBASE_PICK /* commit came from a pick/reword/edit */
@@ -51,7 +52,7 @@ static inline int is_from_cherry_pick(enum commit_whence whence)
 
 static inline int is_from_rebase(enum commit_whence whence)
 {
-	return whence == FROM_REBASE_PICK;
+	return whence == FROM_REBASE_PICK || whence == FROM_REBASE_MERGE;
 }
 
 struct wt_status_change_data {
@@ -86,6 +87,7 @@ struct wt_status_state {
 	int am_empty_patch;
 	int rebase_in_progress;
 	int rebase_interactive_in_progress;
+	int dupe;
 	int cherry_pick_in_progress;
 	int bisect_in_progress;
 	int revert_in_progress;
