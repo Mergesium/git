@@ -1053,18 +1053,28 @@ static int log_tree_diff(struct rev_info *opt, struct commit *commit, struct log
 	int showed_log;
 	struct commit_list *parents;
 	struct object_id *oid;
-	int is_merge;
-	int all_need_diff = opt->diff || opt->diffopt.flags.exit_with_status;
 
-	if (!all_need_diff && !opt->merges_need_diff)
+	/* Pickaxe, diff-filter and rename following need diffs */
+	if (!((opt->diffopt.pickaxe_opts & DIFF_PICKAXE_KINDS_MASK) ||
+	    opt->diffopt.filter ||
+		opt->full_diff ||
+		opt->diffopt.flags.recursive ||
+		opt->diffopt.flags.tree_in_recursive ||
+		opt->diffopt.flags.exit_with_status ||
+	    opt->diffopt.flags.follow_renames))
 		return 0;
 
 	parse_commit_or_die(commit);
 	oid = get_commit_tree_oid(commit);
 
 	parents = get_saved_parents(opt, commit);
-	is_merge = parents && parents->next;
-	if (!is_merge && !all_need_diff)
+
+	/* If the commit is a merge, and merge diffs were not specifically requested,
+	 * only the merge graph needs to be shown.
+	 */
+	if (parents && parents->next &&
+		!opt->merges_need_diff &&
+		!opt->merges_imply_patch)
 		return 0;
 
 	/* Root commit? */
@@ -1076,7 +1086,7 @@ static int log_tree_diff(struct rev_info *opt, struct commit *commit, struct log
 		return !opt->loginfo;
 	}
 
-	if (is_merge) {
+	if (parents && parents->next) {
 		int octopus = (parents->next->next != NULL);
 
 		if (opt->remerge_diff) {
