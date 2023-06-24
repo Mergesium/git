@@ -352,7 +352,12 @@ void close_object_store(struct raw_object_store *o)
 		if (p->do_not_close)
 			BUG("want to close pack marked 'do-not-close'");
 		else {
+			next = p->next;
 			close_pack(p);
+			// FIXME: memleak without this free, memory leaks. With it, merge
+			// crashes because it uses the_repository after run_auto_maintenance()
+			// which closes the object store.
+			// free(p);
 			hashmap_remove(&o->pack_map, &p->packmap_ent, p);
 			free(p);
 		}
