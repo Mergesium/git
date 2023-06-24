@@ -646,8 +646,6 @@ static void show_setup_revisions_tweak(struct rev_info *rev,
 			diff_merges_default_to_first_parent(rev);
 		else
 			diff_merges_suppress(rev);
-		if (rev->diffopt.output_format & (~DIFF_FORMAT_NO_OUTPUT))
-			rev->merges_imply_patch |= !!rev->first_parent_only;
 		if (!rev->diffopt.output_format)
 			rev->diffopt.output_format = DIFF_FORMAT_PATCH;
 	}
