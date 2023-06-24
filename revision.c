@@ -2992,7 +2992,6 @@ int setup_revisions(int argc, const char **argv, struct rev_info *revs, struct s
 }
 void clear_revisions(struct rev_info *revs)
 {
-	clear_rev_cmdline(revs);
 	object_array_clear(&revs->pending);
 	// free(revs->pending);
 	diff_free(&revs->diffopt);
