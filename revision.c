@@ -1168,7 +1168,7 @@ static int process_parents(struct rev_info *revs, struct commit *commit,
 					break;
 				continue;
 			}
-			return -1;
+			continue; // On missing commit, try to find others.
 		}
 		if (revs->sources) {
 			char **slot = revision_sources_at(revs->sources, p);
@@ -2735,6 +2735,12 @@ int setup_revisions(int argc, const char **argv, struct rev_info *revs, struct s
 	struct strvec prune_data = STRVEC_INIT;
 	int seen_end_of_options = 0;
 
+	/* Where should revisions be cleared ? */
+	revs->cmdline.alloc = revs->cmdline.nr = 0;
+	revs->cmdline.rev = NULL;
+	revs->pending.alloc = revs->pending.nr = 0;
+	revs->pending.objects = NULL;
+
 	/* First, search for "--" */
 	if (opt && opt->assume_dashdash) {
 		seen_dashdash = 1;
@@ -3724,7 +3730,7 @@ int rewrite_parents(struct rev_info *revs, struct commit *commit,
 		case rewrite_one_ok:
 			break;
 		case rewrite_one_noparents:
-			*pp = parent->next;
+			pop_commit(pp);
 			continue;
 		case rewrite_one_error:
 			return -1;

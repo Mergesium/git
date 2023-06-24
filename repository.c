@@ -299,6 +299,9 @@ void repo_clear(struct repository *repo)
 		FREE_AND_NULL(repo->remote_state);
 	}
 
+	if (repo->refs_private)
+		ref_store_clear(repo->refs_private);
+
 	repo_clear_path_cache(&repo->cached_paths);
 
 	clear_name_decorations(&repo->name_decoration);

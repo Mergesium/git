@@ -883,6 +883,8 @@ int reflog_expire(const char *refname,
 
 struct ref_store *get_main_ref_store(struct repository *r);
 
+void ref_store_clear(struct ref_store *refs);
+
 /**
  * Submodules
  * ----------
