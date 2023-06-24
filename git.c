@@ -715,8 +715,12 @@ static void handle_builtin(int argc, const char **argv)
 	}
 
 	builtin = get_builtin(cmd);
-	if (builtin)
-		exit(run_builtin(builtin, argc, argv));
+	if (builtin) {
+		int rc;
+		rc = run_builtin(builtin, argc, argv);
+		repo_clear(the_repository);
+		exit(rc);
+	}
 	strvec_clear(&args);
 }
 

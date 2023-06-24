@@ -1891,6 +1891,10 @@ struct ref_store *get_main_ref_store(struct repository *r)
 	r->refs_private = maybe_debug_wrap_ref_store(r->gitdir, r->refs_private);
 	return r->refs_private;
 }
+void ref_store_clear(struct ref_store *refs)
+{
+	refs->be->clear(refs);
+}
 
 /*
  * Associate a ref store with a name. It is a fatal error to call this
@@ -2001,6 +2005,11 @@ void base_ref_store_init(struct ref_store *refs, struct repository *repo,
 	refs->be = be;
 	refs->repo = repo;
 	refs->gitdir = xstrdup(path);
+}
+
+void base_ref_store_clear(struct ref_store *refs)
+{
+	free(refs->gitdir);
 }
 
 /* backend functions */

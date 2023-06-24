@@ -470,7 +470,6 @@ static int cmd_log_walk(struct rev_info *rev)
 	rev->diffopt.degraded_cc_to_c = saved_dcctc;
 	rev->diffopt.needed_rename_limit = saved_nrl;
 	rev->diffopt.no_free = 0;
-	diff_free(&rev->diffopt);
 
 	if (rev->remerge_diff) {
 		tmp_objdir_destroy(rev->remerge_objdir);
@@ -641,12 +640,16 @@ static int show_tree_object(const struct object_id *oid,
 static void show_setup_revisions_tweak(struct rev_info *rev,
 				       struct setup_revision_opt *opt)
 {
-	if (rev->first_parent_only)
-		diff_merges_default_to_first_parent(rev);
-	else
-		diff_merges_default_to_dense_combined(rev);
-	if (!rev->diffopt.output_format)
-		rev->diffopt.output_format = DIFF_FORMAT_PATCH;
+	if ((rev->diffopt.output_format &
+		(DIFF_FORMAT_NO_OUTPUT | DIFF_FORMAT_SUMMARY)) !=
+			DIFF_FORMAT_NO_OUTPUT) {
+		if (rev->first_parent_only)
+			diff_merges_default_to_first_parent(rev);
+		else
+			diff_merges_suppress(rev);
+		if (!rev->diffopt.output_format)
+			rev->diffopt.output_format = DIFF_FORMAT_PATCH;
+	}
 }
 
 int cmd_show(int argc, const char **argv, const char *prefix)
@@ -675,7 +678,7 @@ int cmd_show(int argc, const char **argv, const char *prefix)
 	cmd_log_init(argc, argv, prefix, &rev, &opt);
 
 	if (!rev.no_walk)
-		return cmd_log_walk(&rev);
+		return(cmd_log_walk(&rev));
 
 	count = rev.pending.nr;
 	objects = rev.pending.objects;
@@ -722,9 +725,6 @@ int cmd_show(int argc, const char **argv, const char *prefix)
 			rev.shown_one = 1;
 			break;
 		case OBJ_COMMIT:
-			rev.pending.nr = rev.pending.alloc = 0;
-			rev.pending.objects = NULL;
-			add_object_array(o, name, &rev.pending);
 			ret = cmd_log_walk(&rev);
 			break;
 		default:
