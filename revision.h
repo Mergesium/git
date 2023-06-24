@@ -188,7 +188,7 @@ struct rev_info {
 			exclude_promisor_objects:1;
 
 	/* Diff flags */
-	unsigned int	diff:1,
+	unsigned int
 			full_diff:1,
 			show_root_diff:1,
 			match_missing:1,

@@ -2374,10 +2374,8 @@ static int handle_revision_opt(struct rev_info *revs, int argc, const char **arg
 		if (!strcmp(optarg, "on-disk"))
 			revs->keep_pack_cache_flags |= ON_DISK_KEEP_PACKS;
 	} else if (!strcmp(arg, "-r")) {
-		revs->diff = 1;
 		revs->diffopt.flags.recursive = 1;
 	} else if (!strcmp(arg, "-t")) {
-		revs->diff = 1;
 		revs->diffopt.flags.recursive = 1;
 		revs->diffopt.flags.tree_in_recursive = 1;
 	} else if ((argcount = diff_merges_parse_opts(revs, argv))) {
@@ -2473,7 +2471,6 @@ static int handle_revision_opt(struct rev_info *revs, int argc, const char **arg
 	} else if (!strcmp(arg, "--no-abbrev-commit")) {
 		revs->abbrev_commit = 0;
 	} else if (!strcmp(arg, "--full-diff")) {
-		revs->diff = 1;
 		revs->full_diff = 1;
 	} else if (!strcmp(arg, "--show-pulls")) {
 		revs->show_pulls = 1;
@@ -2861,16 +2858,6 @@ int setup_revisions(int argc, const char **argv, struct rev_info *revs, struct s
 		object = get_reference(revs, revs->def, &oid, 0);
 		add_pending_object_with_mode(revs, object, revs->def, oc.mode);
 	}
-
-	/* Did the user ask for any diff output? Run the diff! */
-	if (revs->diffopt.output_format & ~DIFF_FORMAT_NO_OUTPUT)
-		revs->diff = 1;
-
-	/* Pickaxe, diff-filter and rename following need diffs */
-	if ((revs->diffopt.pickaxe_opts & DIFF_PICKAXE_KINDS_MASK) ||
-	    revs->diffopt.filter ||
-	    revs->diffopt.flags.follow_renames)
-		revs->diff = 1;
 
 	if (revs->diffopt.objfind)
 		revs->simplify_history = 0;
