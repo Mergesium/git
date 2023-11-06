@@ -1850,6 +1850,7 @@ void repo_init_revisions(struct repository *r,
 	revs->max_count = -1;
 	revs->max_parents = -1;
 	revs->expand_tabs_in_log = -1;
+	revs->first_parent_only = 1;
 
 	revs->commit_format = CMIT_FMT_DEFAULT;
 	revs->expand_tabs_in_log_default = 8;
@@ -2237,8 +2238,9 @@ static int handle_revision_opt(struct rev_info *revs, int argc, const char **arg
 	} else if ((argcount = parse_long_opt("until", argv, &optarg))) {
 		revs->min_age = approxidate(optarg);
 		return argcount;
-	} else if (!strcmp(arg, "--first-parent")) {
-		revs->first_parent_only = 1;
+	} else if (!strcmp(arg, "--no-first-parent")) {
+		revs->first_parent_only = 0;
+		revs->merges_imply_patch = 0;
 	} else if (!strcmp(arg, "--exclude-first-parent-only")) {
 		revs->exclude_first_parent_only = 1;
 	} else if (!strcmp(arg, "--ancestry-path")) {

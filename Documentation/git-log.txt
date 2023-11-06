@@ -111,10 +111,15 @@ below can be used to show the changes made by each commit.
 
 Note that unless one of `--diff-merges` variants (including short
 `-m`, `-c`, and `--cc` options) is explicitly given, merge commits
-will not show a diff, even if a diff format like `--patch` is
-selected, nor will they match search options like `-S`. The exception
-is when `--first-parent` is in use, in which case `first-parent` is
-the default format.
+will not show a diff, unless a diff format like `--patch` is
+selected.
+Historically, `--first-parent` was not the default, and a diff was not
+shown for merge commits. If `--no-first-parent` is given, `--patch` will
+not show a diff for merges, nor will they match search options like `-S`.
+In other words, a diff display or an -S grep match will not occur on a merge
+if the merge is `expanded`, ie, the merged commits will eventually be shown
+including the patch format. A particular patch or -S match will only
+occur once. On a commit, or on the merge if the commit would be hidden.
 
 :git-log: 1
 :diff-merges-default: `off`
@@ -126,49 +131,53 @@ EXAMPLES
 --------
 `git log --no-merges`::
 
-	Show the whole commit history, but skip any merges
+	Show the branch commit history, but skip any merges
 
 `git log v2.6.12.. include/scsi drivers/scsi`::
+	FIXME for --first-parent new default. Is this affected?
 
 	Show all commits since version 'v2.6.12' that changed any file
 	in the `include/scsi` or `drivers/scsi` subdirectories
 
 `git log --since="2 weeks ago" -- gitk`::
+	FIXME for --first-parent new default. Is this affected?
 
 	Show the changes during the last two weeks to the file 'gitk'.
 	The `--` is necessary to avoid confusion with the *branch* named
 	'gitk'
 
 `git log --name-status release..test`::
+	FIXME for --first-parent new default. Is this affected?
 
 	Show the commits that are in the "test" branch but not yet
 	in the "release" branch, along with the list of paths
 	each commit modifies.
 
 `git log --follow builtin/rev-list.c`::
+	FIXME for --first-parent new default. Is this affected?
 
 	Shows the commits that changed `builtin/rev-list.c`, including
 	those commits that occurred before the file was given its
 	present name.
 
 `git log --branches --not --remotes=origin`::
+	FIXME for --first-parent new default. Is this affected?
 
 	Shows all commits that are in any of local branches but not in
 	any of remote-tracking branches for 'origin' (what you have that
 	origin doesn't).
 
 `git log master --not --remotes=*/master`::
+	FIXME for --first-parent new default. Is this affected?
 
 	Shows all commits that are in local master but not in any remote
 	repository master branches.
 
-`git log -p -m --first-parent`::
+`git log -p -m`::
 
-	Shows the history including change diffs, but only from the
-	``main branch'' perspective, skipping commits that come from merged
-	branches, and showing full diffs of changes introduced by the merges.
-	This makes sense only when following a strict policy of merging all
-	topic branches when staying on a single integration branch.
+	Shows the history including change diffs, but iterating along the
+	``main branch'', skipping merged branches, and showing full diffs
+	of changes introduced by the merges.
 
 `git log -L '/int main/',/^}/:main.c`::
 
@@ -178,6 +187,12 @@ EXAMPLES
 `git log -3`::
 
 	Limits the number of commits to show to 3.
+
+`git log --no-first-parent`::
+
+	List all commits which are descendants of the current branch head,
+	including those from merged branches, and including merge commits.
+	This will find all commits in the fan-in of the current HEAD.
 
 DISCUSSION
 ----------

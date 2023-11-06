@@ -1058,7 +1058,8 @@ static int log_tree_diff(struct rev_info *opt, struct commit *commit, struct log
 	if (!((opt->diffopt.pickaxe_opts & DIFF_PICKAXE_KINDS_MASK) ||
 	    opt->diffopt.filter ||
 		opt->full_diff ||
-		opt->diffopt.flags.recursive ||
+		((!(opt->diffopt.output_format & DIFF_FORMAT_NO_OUTPUT)) &&
+		opt->diffopt.output_format) ||
 		opt->diffopt.flags.tree_in_recursive ||
 		opt->diffopt.flags.exit_with_status ||
 	    opt->diffopt.flags.follow_renames))
