@@ -646,6 +646,8 @@ static void show_setup_revisions_tweak(struct rev_info *rev,
 			diff_merges_default_to_first_parent(rev);
 		else
 			diff_merges_suppress(rev);
+		if (rev->diffopt.output_format & (~DIFF_FORMAT_NO_OUTPUT))
+			rev->merges_imply_patch |= !!rev->first_parent_only;
 		if (!rev->diffopt.output_format)
 			rev->diffopt.output_format = DIFF_FORMAT_PATCH;
 	}
@@ -770,6 +772,8 @@ static void log_setup_revisions_tweak(struct rev_info *rev,
 
 	if (rev->first_parent_only)
 		diff_merges_default_to_first_parent(rev);
+	if (rev->diffopt.output_format & (~DIFF_FORMAT_NO_OUTPUT))
+		rev->merges_imply_patch |= !!rev->first_parent_only;
 }
 
 int cmd_log(int argc, const char **argv, const char *prefix)
