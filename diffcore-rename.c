@@ -982,6 +982,8 @@ static int find_basename_matches(struct diff_options *options,
 	}
 
 	if (options->repo == the_repository && has_promisor_remote()) {
+		// FIXME: This does unnecesary work if the promisor is not needed.
+		// avoid has_promisor_remote()
 		dpf_options.missing_object_cb = basename_prefetch;
 		dpf_options.missing_object_data = &prefetch_options;
 	}
