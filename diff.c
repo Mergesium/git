@@ -83,8 +83,6 @@ static char diff_colors[][COLOR_MAXLEN] = {
 	GIT_COLOR_BOLD_RED,	/* OLD_BOLD */
 	GIT_COLOR_BOLD_GREEN,	/* NEW_BOLD */
 	GIT_COLOR_BOLD_BLUE,	/* MERGE */
-	GIT_COLOR_BOLD,			/* COMMIT_TOUCHED */
-	GIT_COLOR_YELLOW,		/* COMMIT_MODIFIED */
 };
 
 static const char *color_diff_slots[] = {
@@ -110,9 +108,7 @@ static const char *color_diff_slots[] = {
 	[DIFF_CONTEXT_BOLD]	      = "contextBold",
 	[DIFF_FILE_OLD_BOLD]	      = "oldBold",
 	[DIFF_FILE_NEW_BOLD]	      = "newBold",
-	[DIFF_MERGE]				  = "merge",
-	[DIFF_COMMIT_TOUCHED]		  = "touchedCommit",
-	[DIFF_COMMIT_MODIFIED]		  = "modifiedCommit",
+	[DIFF_MERGE]				  = "merge"
 };
 
 define_list_config_array_extra(color_diff_slots, {"plain"});
