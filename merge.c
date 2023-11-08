@@ -720,7 +720,7 @@ static void merge_get_graph(struct repository *r,
 					strbuf_addstr(sb, _("<< This merge in progress >>"));
 				} else {
 					repo_format_commit_message(r, c,
-							_("%C(auto)%it%C(auto) (%aN) %s%d"), sb, &pp);
+							_("%C(auto)%it%C(auto) (%A) %s%d"), sb, &pp);
 				}
 			}
 			strbuf_addch(sb, '\n');
