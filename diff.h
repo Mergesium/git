@@ -452,6 +452,8 @@ enum color_diff {
 	DIFF_FILE_OLD_BOLD = 21,
 	DIFF_FILE_NEW_BOLD = 22,
 	DIFF_MERGE = 23,
+	DIFF_COMMIT_TOUCHED = 24,
+	DIFF_COMMIT_MODIFIED = 25,
 };
 
 const char *diff_get_color(int diff_use_color, enum color_diff ix);
