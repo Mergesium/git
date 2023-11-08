@@ -1377,34 +1377,6 @@ static int committer_is_not_author(struct format_commit_context *c)
 	return !!memcmp(auth.date_begin, comm.date_begin, auth_date_len);
 }
 
-static void color_commit_hash(struct strbuf *sb,
-			struct format_commit_context *c,
-			int *who_committed)
-{
-	/* If it is a merge commit, make it blue like ls -l directories.
-	 * Otherwise, if author is different than commiter, color it
-	 * CYAN ("new_moved") otherwise, plain.
-	 */
-	struct commit_list *parents = c->commit->parents;
-	int color;
-	if (!c->commit->object.parsed) {
-		color = DIFF_WHITESPACE;
-	} else
-	if ((!parents || !parents->next)) {
-		int altered;
-		if (*who_committed < 0)
-			altered = *who_committed = committer_is_not_author(c);
-		else
-			altered = *who_committed;
-		color = !altered ? DIFF_CONTEXT :
-			(altered == 1) ? DIFF_COMMIT_TOUCHED : DIFF_COMMIT_MODIFIED;
-	} else
-		color = DIFF_MERGE;
-
-	strbuf_addstr(sb, diff_get_color(c->auto_color,
-		color));
-
-}
 static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 				const char *placeholder,
 				void *context)
@@ -1520,28 +1492,27 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 		parse_object(c->repository, &commit->object.oid);
 
 	switch (placeholder[0]) {
-	case 'H':		/* uncolored commit hash. Color handled below,
-					 * depends on parsed msg */
-		if (!c->auto_color) {
-			strbuf_addstr(sb, oid_to_hex(&commit->object.oid));
-			return 1;
-		}
-		break;
-	case 'h':		/* uncolored abbreviated commit hash. Color handled below,
-					 * depends on parsed msg  */
-		if (!c->auto_color) {
-			strbuf_add_unique_abbrev(sb, &commit->object.oid,
-						c->pretty_ctx->abbrev);
-			return 1;
-		}
-		break;
+	case 'H':		/* commit hash */
+		strbuf_addstr(sb, diff_get_color(c->auto_color,
+			!commit->parents || !commit->parents->next ? DIFF_COMMIT : DIFF_MERGE));
+		strbuf_addstr(sb, oid_to_hex(&commit->object.oid));
+		strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
+		return 1;
+	case 'h':		/* abbreviated commit hash */
+		strbuf_addstr(sb, diff_get_color(c->auto_color,
+			!commit->parents || !commit->parents->next ? DIFF_COMMIT : DIFF_MERGE));
+		strbuf_add_unique_abbrev(sb, &commit->object.oid,
+					 c->pretty_ctx->abbrev);
+		strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
+		return 1;
 	case 'i':		/* commit identifiers */
-		if (!c->auto_color) {
-			switch(placeholder[1]) {
-				case 't':	/* topical commit identifier */
-					strbuf_addstr(sb, describe_commit(c->pretty_ctx->rev, c->pretty_ctx->tcid_slab, commit, c->pretty_ctx->abbrev));
-					return 2;
-			}
+		switch(placeholder[1]) {
+		case 't':	/* topical commit identifier */
+			strbuf_addstr(sb, diff_get_color(c->auto_color,
+				!commit->parents || !commit->parents->next ? DIFF_COMMIT : DIFF_MERGE));
+			strbuf_addstr(sb, describe_commit(NULL, c->pretty_ctx->tcid_slab, commit, c->pretty_ctx->abbrev));
+			strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
+			return 2;
 		}
 		break;
 	case 'T':		/* tree hash */
@@ -1710,12 +1681,10 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 
 	switch (placeholder[0]) {
 	case 'H':		/* colored commit hash */
-		color_commit_hash(sb, c, &who_commited);
 		strbuf_addstr(sb, oid_to_hex(&commit->object.oid));
 		strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
 		return 1;
 	case 'h':		/* colored abbreviated commit hash */
-		color_commit_hash(sb, c, &who_commited);
 		strbuf_add_unique_abbrev(sb, &commit->object.oid,
 					c->pretty_ctx->abbrev);
 		strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
@@ -1723,7 +1692,6 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 	case 'i':		/* commit identifiers */
 		switch(placeholder[1]) {
 		case 't':	/* colored topical commit identifier */
-			color_commit_hash(sb, c, &who_commited);
 			strbuf_addstr(sb, describe_commit(c->pretty_ctx->rev, c->pretty_ctx->tcid_slab, commit, c->pretty_ctx->abbrev));
 			strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
 			return 2;
