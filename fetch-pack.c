@@ -777,6 +777,8 @@ static int everything_local(struct fetch_pack_args *args,
 		o = lookup_object(the_repository, remote);
 		if (!o || !(o->flags & COMPLETE)) {
 			retval = 0;
+			if (!args->verbose)
+				break;
 			print_verbose(args, "want %s (%s)", oid_to_hex(remote),
 				      ref->name);
 			continue;
