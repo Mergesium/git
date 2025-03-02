@@ -142,63 +142,6 @@ static int delete_replace_ref(const char *name, const char *ref,
 	return 0;
 }
 
-static int check_ref_valid(struct object_id *object,
-			    struct object_id *prev,
-			    struct strbuf *ref,
-			    int force)
-{
-	strbuf_reset(ref);
-	strbuf_addf(ref, "%s%s", git_replace_ref_base, oid_to_hex(object));
-	if (check_refname_format(ref->buf, 0))
-		return error(_("'%s' is not a valid ref name"), ref->buf);
-
-	if (read_ref(ref->buf, prev))
-		oidclr(prev);
-	else if (!force)
-		return error(_("replace ref '%s' already exists"), ref->buf);
-	return 0;
-}
-
-static int replace_object_oid(const char *object_ref,
-			       struct object_id *object,
-			       const char *replace_ref,
-			       struct object_id *repl,
-			       int force)
-{
-	struct object_id prev;
-	enum object_type obj_type, repl_type;
-	struct strbuf ref = STRBUF_INIT;
-	struct ref_transaction *transaction;
-	struct strbuf err = STRBUF_INIT;
-	int res = 0;
-
-	obj_type = oid_object_info(the_repository, object, NULL);
-	repl_type = oid_object_info(the_repository, repl, NULL);
-	if (!force && obj_type != repl_type)
-		return error(_("Objects must be of the same type.\n"
-			       "'%s' points to a replaced object of type '%s'\n"
-			       "while '%s' points to a replacement object of "
-			       "type '%s'."),
-			     object_ref, type_name(obj_type),
-			     replace_ref, type_name(repl_type));
-
-	if (check_ref_valid(object, &prev, &ref, force)) {
-		strbuf_release(&ref);
-		return -1;
-	}
-
-	transaction = ref_transaction_begin(&err);
-	if (!transaction ||
-	    ref_transaction_update(transaction, ref.buf, repl, &prev,
-				   0, NULL, &err) ||
-	    ref_transaction_commit(transaction, &err))
-		res = error("%s", err.buf);
-
-	ref_transaction_free(transaction);
-	strbuf_release(&ref);
-	return res;
-}
-
 static int replace_object(const char *object_ref, const char *replace_ref, int force)
 {
 	struct object_id object, repl;
@@ -210,7 +153,7 @@ static int replace_object(const char *object_ref, const char *replace_ref, int f
 		return error(_("failed to resolve '%s' as a valid ref"),
 			     replace_ref);
 
-	return replace_object_oid(object_ref, &object, replace_ref, &repl, force);
+	return replace_object_oid(object_ref, &object, replace_ref, &repl, 0, force);
 }
 
 /*
@@ -349,7 +292,7 @@ static int edit_and_replace(const char *object_ref, int force, int raw)
 	if (oideq(&old_oid, &new_oid))
 		return error(_("new object is the same as the old one: '%s'"), oid_to_hex(&old_oid));
 
-	return replace_object_oid(object_ref, &old_oid, "replacement", &new_oid, force);
+	return replace_object_oid(object_ref, &old_oid, "replacement", &new_oid, 0, force);
 }
 
 static int replace_parents(struct strbuf *buf, int argc, const char **argv)
@@ -493,7 +436,7 @@ static int create_graft(int argc, const char **argv, int force, int gentle)
 	}
 
 	return replace_object_oid(old_ref, &commit->object.oid,
-				  "replacement", &new_oid, force);
+				  "replacement", &new_oid, 0, force);
 }
 
 static int convert_graft_file(int force)
