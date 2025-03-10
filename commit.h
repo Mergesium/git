@@ -459,6 +459,26 @@ int parse_buffer_signed_by_header(const char *buffer,
 
 void clear_commit_tuples(struct counted_list *tuples);
 
-char *chex(const struct commit *c);
+#define HISTORY_LINK_TRAILER "HLink"
+/*
+ * Reads the history link from the commit message and returns it in buf
+ * Also returns a pointer to a commit object with the target object_id
+ */
+int get_link_from_commit(struct repository *r,
+	struct strbuf *buf,
+	const struct commit *commit,
+	struct commit **target);
+
+/*
+ * Find and removes all HLink: trailer lines in a merge message
+ * where the target object id matches the object_id of the given
+ * commit
+ */
+void remove_hlink_in_merge_msg(
+	struct repository *r,
+	struct strbuf *merge_msg,
+	struct commit *commit);
+
+const char *chex(const struct commit *c);
 
 #endif /* COMMIT_H */

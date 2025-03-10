@@ -2556,3 +2556,19 @@ int replace_object_oid(const char *object_ref,
 	return res;
 }
 
+void copy_replace_object_oid(
+	struct object_id *from,
+	struct object_id *to
+)
+{
+	struct strbuf old_ref = STRBUF_INIT;
+	struct object_id oid;
+
+	strbuf_addf(&old_ref, "%s%s", git_replace_ref_base, oid_to_hex(from));
+	if (!read_ref(old_ref.buf, &oid)) {
+		replace_object_oid(
+			oid_to_hex(to), to,
+			oid_to_hex(&oid), &oid, 1, 0);
+	}
+	strbuf_release(&old_ref);
+}

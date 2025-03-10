@@ -92,6 +92,7 @@ static struct strvec opt_strategies = STRVEC_INIT;
 static struct strvec opt_strategy_opts = STRVEC_INIT;
 static char *opt_gpg_sign;
 static int opt_allow_unrelated_histories;
+static int opt_link = -1;
 
 /* Options passed to git-fetch */
 static char *opt_all;
@@ -182,6 +183,9 @@ static struct option pull_options[] = {
 	OPT_SET_INT(0, "allow-unrelated-histories",
 		    &opt_allow_unrelated_histories,
 		    N_("allow merging unrelated histories"), 1),
+	OPT_SET_INT(0, "link",
+		    &opt_link,
+		    N_("link unrelated histories, instead of joining them"), 1),
 
 	/* Options passed to git-fetch */
 	OPT_GROUP(N_("Options related to fetching")),
@@ -693,6 +697,10 @@ static int run_merge(void)
 		strvec_push(&args, "--autostash");
 	if (opt_allow_unrelated_histories > 0)
 		strvec_push(&args, "--allow-unrelated-histories");
+	if (opt_link == 0)
+		strvec_push(&args, "--no-link");
+	else if (opt_link > 0)
+		strvec_push(&args, "--link");
 
 	strvec_push(&args, "FETCH_HEAD");
 	ret = run_command_v_opt(args.v, RUN_GIT_CMD);

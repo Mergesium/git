@@ -97,7 +97,7 @@ int merge_recursive_trees(struct merge_options *opt,
 int merge_recursive(struct merge_options *opt,
 		    struct commit *h1,
 		    struct commit *h2,
-		    struct commit_list *merge_bases,
+		    struct commit_list **merge_bases,
 		    struct commit **result);
 
 /*
@@ -126,6 +126,7 @@ int merge_recursive_generic(struct merge_options *opt,
 enum ll_merge_result merge_recursive_wrap(struct merge_options_common *oc,
 			struct merge_xopts_common *xc,
 		    struct commit *head,
-		    struct commit_list *remoteheads);
+		    struct commit_list *remoteheads,
+			struct commit_list **bases);
 
 #endif

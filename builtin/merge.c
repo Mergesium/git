@@ -68,7 +68,8 @@ typedef enum ll_merge_result (*merge_strategy_fn_t)(
 	struct merge_options_common *opt,
 	struct merge_xopts_common *xc,
 	struct commit *head,
-	struct commit_list *remoteheads);
+	struct commit_list *remoteheads,
+	struct commit_list **bases);
 
 struct strategy {
 	const char *name;
@@ -86,6 +87,7 @@ static const char * const builtin_merge_usage[] = {
 static int show_diffstat = 1, shortlog_len = -1, squash;
 static int option_commit = -1;
 static int option_edit = -1;
+static const char *option_link = NULL;
 static int have_message, verify_signatures;
 static int check_trust_level = 1;
 static int overwrite_ignore = 1;
@@ -114,7 +116,8 @@ static int has_commit_graph;
 
 static enum ll_merge_result merge_trivial(struct merge_options_common *oc,
 	struct merge_xopts_common *xc,
-	struct commit *head, struct commit_list *remoteheads);
+	struct commit *head, struct commit_list *remoteheads,
+	struct commit_list **bases);
 
 static struct strategy all_strategy[] = {
 	{ "recursive",  0,
@@ -322,6 +325,9 @@ static struct option builtin_merge_options[] = {
 		N_("continue the current in-progress merge")),
 	OPT_BOOL(0, "allow-unrelated-histories", &allow_unrelated_histories,
 		 N_("allow merging unrelated histories")),
+	OPT_CALLBACK_F(0, "link", &option_link, N_("<remote>"),
+		N_("create history-link commit (default for incremental merges)"),
+		PARSE_OPT_OPTARG | PARSE_OPT_NONEG, option_parse_link),
 	OPT_SET_INT(0, "progress", &show_progress, N_("force progress reporting"), 1),
 	{ OPTION_STRING, 'S', "gpg-sign", &sign_commit, N_("key-id"),
 	  N_("GPG sign commit"), PARSE_OPT_OPTARG, NULL, (intptr_t) "" },
@@ -752,7 +758,7 @@ static enum ll_merge_result try_merge_strategy(const struct strategy *strategy,
 	if (strategy->merge) {
 		enum ll_merge_result res;
 
-		res = strategy->merge(oc, xc, head, remoteheads);
+		res = strategy->merge(oc, xc, head, remoteheads, bases);
 		if (res <= LL_MERGE_ERROR || res >= LL_MERGE_REQUIRES_INDEX_V5)
 			rollback_lock_file(&lock);
 		else if (write_locked_index(oc->repo->index, &lock,
@@ -885,7 +891,7 @@ static struct commit_list *prepare_to_commit(const struct merge_options_common *
 	// except if GPG signing fails and the commit must be postponed.
 	// postpone_commit does a 2nd replacement!!!!
 	struct commit_list *replaced_heads =
-		write_merge_state(oc, xc, remoteheads, 1);
+		write_merge_state(oc, xc, remoteheads, bases, 1);
 	if (!no_verify) {
 		int invoked_hook;
 
@@ -941,7 +947,8 @@ static struct commit_list *prepare_to_commit(const struct merge_options_common *
 
 static enum ll_merge_result merge_trivial(struct merge_options_common *oc,
 	struct merge_xopts_common *xc,
-	struct commit *head, struct commit_list *remoteheads)
+	struct commit *head, struct commit_list *remoteheads,
+	struct commit_list **bases)
 {
 	struct commit_list *common;
 	enum ll_merge_result res;
@@ -956,6 +963,7 @@ static enum ll_merge_result merge_trivial(struct merge_options_common *oc,
 	}
 
 	if(common) {
+		*bases = common;
 		if (common->item != head || oc->fast_forward == FF_NO) {
 			int r = read_tree_trivial(&common->item->object.oid, &head->object.oid, &remoteheads->item->object.oid);
 			if (!r) {
@@ -1408,6 +1416,11 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 		option_commit = 0;
 	}
 
+	if (allow_unrelated_histories) {
+		if (option_link)
+			die(_("options '%s' and '%s' cannot be used together"), "--allow-unrelated-histories", "--link.");
+	}
+
 	if (option_commit < 0)
 		option_commit = 1;
 
@@ -1430,7 +1443,9 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 	oc.repo = the_repository;
 	oc.overwrite_ignore = overwrite_ignore;
 	oc.allow_unrelated_histories = allow_unrelated_histories;
+	oc.option_link = option_link;
 	oc.option_commit = option_commit;
+	oc.sign_commit = sign_commit;
 	oc.fast_forward = fast_forward;
 	oc.show_progress = show_progress;
 	oc.xopts_nr = xopts_nr;
@@ -1523,6 +1538,7 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 
 	struct merge_xopts_common xc = {
 		.renormalize = 1,
+		.option_link = option_link,
 	};
 
 	if (use_strategies_nr) {
@@ -1806,7 +1822,7 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 			{
 				struct commit_list *replaced_heads;
 				strbuf_addch(&merge_msg, '\n');
-				replaced_heads = write_merge_heads(&oc, &xc, remoteheads);
+				replaced_heads = write_merge_heads(&oc, &xc, remoteheads, bases);
 				write_file_buf(git_path_merge_msg(the_repository),
 						merge_msg.buf, merge_msg.len);
 				free_commit_list(replaced_heads);

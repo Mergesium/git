@@ -204,6 +204,41 @@ endif::git-pull[]
 	projects that started their lives independently. As that is
 	a very rare occasion, no configuration variable to enable
 	this by default exists and will not be added.
+
+--link=<remote>::
+--link==<remote>::
+--link=.::
+    When merging an unrelated history, instead of using the merged
+	branch commit as a parent of the merge commit, create an empty placeholder
+	commit and use that as the merged parent, but otherwise merge the trees
+	normally.
+
+	This avoids joining two histories in a way that copies intermediate objects
+	from the merged repository into the host repository.
+
+	The placeholder commit is a "history link", it inherits the same author,
+	and timestamps from the merged commit, and a comment titled
+	"History link", along with the subjects of the merged commits.
+	Also, the "HLink: <remote URL> <MERGE_HEAD" trailer is added.
+	The `git link <branch>` command can then fetch the remote and call 'replace'
+	to graft the merged commits in the placeholder commits, completing the
+	history if needed.
+
+	This is a lightweight alternative to "--allow-unrelated-histories", and
+	can also be used to merge related histories, if you want a heavy branch
+	objects left behind.
+
+	The argument can be a URL to a remote repository, or the remote name (which
+	will be resolved to a fetch URL, and the URL used in the commit message).
+	Resolving remote names to URL ignores any url.<base>.insteadOf settings.
+
+	The special argument "." is used as a url, useful when a copy of the merged
+	history will be stored in the same repository, so that it can be fetched
+	on demand, without relying on an external repository host.
+
+	Use two equal signs to avoid expanding a remote name into the URL. The
+	remote name will be used as is in the HLINK trailer.
+
 ifdef::git-pull[]
 +
 Only useful when merging.

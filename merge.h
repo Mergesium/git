@@ -51,6 +51,10 @@ enum ll_merge_result merge_trees(
 				  unsigned num_trees,
 				  struct tree *trees[]);
 
+struct option;
+int option_parse_link(const struct option *opt,
+			     const char *arg, int unset);
+
 typedef const char * (*merge_graph_labelling_fn_t)(
 	struct commit *head,
 	void * cb_data);
@@ -60,6 +64,7 @@ typedef int (*merge_graph_inclusion_fn_t)(
 	void * cb_data);
 
 /* Remember to update object flag allocation in object.h */
+#define HISTLINK	(1u<<15)
 #define PARENT1		(1u<<16)
 #define PARENT2		(1u<<17)
 #define STALE		(1u<<18)
@@ -301,11 +306,13 @@ void append_merge_parents(struct repository *r,
 struct commit_list * write_merge_heads(
 	const struct merge_options_common *oc,
 	const struct merge_xopts_common *xc,
-	struct commit_list *remoteheads) __attribute__((warn_unused_result));
+	struct commit_list *remoteheads,
+	struct commit_list *bases) __attribute__((warn_unused_result));
 struct commit_list * write_merge_state(
 	const struct merge_options_common *oc,
 	const struct merge_xopts_common *xc,
 	struct commit_list *remoteheads,
+	struct commit_list *bases,
 	int add_nl) __attribute__((warn_unused_result));
 
 struct commit_tuple * add_commit_tuple(

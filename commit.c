@@ -1637,6 +1637,7 @@ struct commit_list **commit_list_append(struct commit *commit,
 {
 	struct commit_list *new_commit = xmalloc(sizeof(struct commit_list));
 	new_commit->item = commit;
+	assert(*next == NULL && "should not append in the middle of commit list");
 	*next = new_commit;
 	new_commit->next = NULL;
 	return &new_commit->next;
@@ -1766,9 +1767,90 @@ void clear_commit_tuples(struct counted_list *pairs)
 	INIT_LIST_HEAD(&pairs->list);
 }
 
-char *chex(const struct commit *c)
+#define HLINK_LEN (sizeof ("\n" HISTORY_LINK_TRAILER ": ") - 1)
+int get_link_from_commit(struct repository *r,
+	struct strbuf *buf, const struct commit *commit, struct commit **target)
+{
+
+	unsigned long body_len;
+	enum object_type type;
+
+	const char *commit_buffer = read_object_file_extended(r,
+		&commit->object.oid, &type, &body_len, 0);
+	if (!commit_buffer || type != OBJ_COMMIT || body_len == 0)
+		return 0;
+	const char *body = strstr(commit_buffer, "\n\n");
+	if (!body)
+		return 0;
+
+	for (const char *c = body;
+		c = memmem(c, body_len - (c - commit_buffer),
+		 "\n"  HISTORY_LINK_TRAILER ": ", HLINK_LEN) ;
+		c += HLINK_LEN)
+	{
+		const char *url = c + HLINK_LEN;
+		while (*url && *url == ' ') url++;
+		char *urlend = strchrnul(url, ' ');
+
+		if (!url) continue;
+		strbuf_add(buf, url, urlend - url);
+
+		const char *oid_str = urlend;
+		/* Read the replacement commit oid */
+		while (*oid_str && *oid_str == ' ') oid_str++;
+		struct object_id oid;
+		/* The Hlink is only valid if it contains valid OID */
+		if (!get_oid_hex_algop(oid_str, &oid, r->hash_algo)) {
+			if (target) {
+				*target = lookup_commit(r, &oid);
+			}
+		} else
+			strbuf_reset(buf);
+
+		break;
+	}
+
+	unuse_commit_buffer(commit, commit_buffer);
+	return (!!buf->len);
+}
+
+void remove_hlink_in_merge_msg(
+	struct repository *r,
+	struct strbuf *merge_msg,
+	struct commit *commit)
+{
+	for (const char *c = merge_msg->buf;
+		c = memmem(c, merge_msg->len - (c - merge_msg->buf),
+		 "\n"  HISTORY_LINK_TRAILER ": ", HLINK_LEN) ;
+		c += HLINK_LEN)
+	{
+		const char *url = c + HLINK_LEN;
+		while (*url && *url == ' ') url++;
+		char *urlend = strchrnul(url, ' ');
+
+		if (!url) continue;
+
+		const char *oid_str = urlend;
+		/* Read the replacement commit oid */
+		while (*oid_str && *oid_str == ' ') oid_str++;
+		struct object_id oid;
+		if (!get_oid_hex_algop(oid_str, &oid, r->hash_algo)) {
+			if (oideq(&oid, &commit->object.oid)) {
+				/* Remove existing trailer */
+				int linelen = strchrnul(c + HLINK_LEN, '\n') - c + 1;
+				strbuf_remove(merge_msg, c - merge_msg->buf, linelen);
+				// Ie, repeat at same location
+				c -= HLINK_LEN;
+			}
+		}
+	}
+}
+
+#ifndef NDEBUG
+const char *chex(const struct commit *c)
 {
 	char *str = oid_to_hex(&c->object.oid);
 	str[7] = '\0';
 	return str;
 }
+#endif

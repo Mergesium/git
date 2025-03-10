@@ -3,16 +3,20 @@
 #include "diffcore.h"
 #include "lockfile.h"
 #include "alloc.h"
+#include "cache-tree.h"
 #include "commit.h"
 #include "commit-slab.h"
 #include "config.h"
 #include "graph.h"
 #include "object.h"
 #include "merge.h"
+#include "remote.h"
+#include "replace-object.h"
 #include "run-command.h"
 #include "resolve-undo.h"
 #include "revision.h"
 #include "unpack-trees.h"
+#include "trailer.h"
 #include "dir.h"
 #include "xdiff-interface.h"
 #include "commit-reach.h"
@@ -21,6 +25,47 @@
 
 implement_shared_commit_slab(topic, unsigned int);
 implement_shared_commit_slab(pivot, struct pivot_info);
+
+static const char HIST_LINK_REMOVE[] = "";
+/* Sets the link option to a magic value that means "remove linking" */
+void remove_history_link(struct merge_xopts_common *xc)
+{ xc->option_link = HIST_LINK_REMOVE; }
+
+/* Returns true if link removal was requested */
+static int is_history_link_removal(const struct merge_xopts_common *xc)
+{ return xc->option_link == HIST_LINK_REMOVE; }
+
+/* Returns true if a link is wanted (either set or preserved) */
+static int want_history_link(const struct merge_xopts_common *xc)
+{ return xc->option_link != HIST_LINK_REMOVE; }
+
+int option_parse_link(const struct option *opt,
+			     const char *arg, int unset)
+{
+	const char **option_link = opt->value;
+	if (!arg) {
+		*option_link = unset ? HIST_LINK_REMOVE : ".";
+	}
+
+	/* No sanitization done when the link is put in a commit.
+	 * Sanitization is done when the commit is interpreted, before fetching
+	 * from a remote.
+	 */
+	else if ((!strcmp(arg, ".")))
+		*option_link = arg;
+	else if (arg[0] == '=') {
+		*option_link = arg + 1;
+	} else {
+		struct remote *remote = remote_get(arg);
+		if (!remote || (remote->url_nr && !strcmp(*remote->url, arg)))
+			return error(_("remote `%s' not found"), arg);
+		if (!remote->url_nr)
+			return error(_("remote %s has no configured URL"), arg);
+		*option_link = *remote->url;
+	}
+	return 0;
+}
+
 
 static const char *merge_argument(struct commit *commit)
 {
@@ -171,8 +216,13 @@ enum ll_merge_result merge_common_scenarios_multibase (
 	}
 
 	if (!bases) {
-		if (!oc->allow_unrelated_histories)
-			return LL_MERGE_UNRELATED;
+		if (oc->allow_unrelated_histories <= 0) { /* auto or disallow */
+			if (!xc->option_link && !oc->allow_unrelated_histories)
+				return LL_MERGE_UNRELATED;
+			else if (want_history_link(xc) || (bases && !oc->allow_unrelated_histories))
+				/* Link the unrelated history */
+				remoteheads->item->object.flags |= HISTLINK;
+		}
 		return LL_MERGE_CONFLICTS_UNRESOLVED;
 	} else
 		return merge_common_scenarios_checkFF(oc, head_commit, remoteheads, bases->item);
@@ -186,6 +236,9 @@ enum ll_merge_result merge_common_scenarios(
 	struct commit *common_ancestor,
 	struct commit *base)
 {
+	struct strbuf oldlink = STRBUF_INIT;
+	struct commit *repl = NULL;
+
 	if (!remoteheads)
 		return LL_MERGE_UPTODATE;
 
@@ -194,9 +247,31 @@ enum ll_merge_result merge_common_scenarios(
 		return LL_MERGE_EINVAL;
 	}
 
-	if (!base && !common_ancestor) {
-		if (!oc->allow_unrelated_histories)
-			return LL_MERGE_UNRELATED;
+	if (!common_ancestor) {
+		/* Rebase sets allow_unrelated_histories to auto (-1), merge sets it to
+		 * 0 by default, 1 with --allow-unrelated-histories
+		 * So on rebase it is allowed because the merge already happened,
+		 * but it can be overriden by option_link to upgrade to a link instead.
+		 */
+		if (oc->allow_unrelated_histories <= 0) { /* auto or disallow */
+			if (!xc->option_link && !base && !oc->allow_unrelated_histories)
+				return LL_MERGE_UNRELATED;
+			else if (want_history_link(xc) || (base && !oc->allow_unrelated_histories))
+				/* Link the unrelated history */
+				remoteheads->item->object.flags |= HISTLINK;
+		}
+	} else if (get_link_from_commit(oc->repo, &oldlink, remoteheads->item, &repl)) {
+		/*
+		 * At rebase time, merge bases from the linked repo do have a common_ancestor.
+		 * The clue that they are links rather that regular (empty) commits is the
+		 * HLink trailer. If it exists, mark them as link so the merge message can
+		 * get a proper HLink trailer.
+		 * It is also possible to manually merge placeholder commits. This
+		 * flag also causes a proper HLink trailer in the merge message in that case.
+		 */
+		remoteheads->item->object.flags |= HISTLINK;
+		/* And remove the matching (stale) HLink trailer from the merge_msg */
+		remove_hlink_in_merge_msg(oc->repo, oc->merge_msg, repl);
 	}
 	if (common_ancestor)
 		return merge_common_scenarios_checkFF(oc, head_commit, remoteheads, common_ancestor);
@@ -241,18 +316,106 @@ void append_merge_parents(struct repository *r,
 	strbuf_release(&line);
 }
 
+ /**
+ * @brief Prepares the initial placeholder commit for history linking
+ * Its message does not contain a list of merged commit, and it has
+ * no parents.
+ *
+ * @param commit     The commit to replace with a placeholder
+ * @return 0 if success, -1 if error.
+ */
+static int __attribute__((warn_unused_result)) prepare_histlink_commit(
+	const struct merge_options_common *oc,
+	const struct merge_xopts_common *xc,
+	struct commit *commit,
+	struct commit *base,
+	struct object_id *placeholder)
+{
+	//struct commit *c = commit;
+	struct strbuf buf = STRBUF_INIT;
+	const char *buffer = get_commit_buffer(commit, NULL);
+	size_t author_len;
+	char *author_ident = NULL;
+	const char *author = find_commit_header(buffer, "author", &author_len);
+	const char *commit_oid = oid_to_hex(&commit->object.oid);
+	const char *placeholder_oid;
+	struct strbuf option_link_buf = STRBUF_INIT;
+	const char *option_link = xc->option_link;
+	struct commit *repl = NULL;
+
+	if (!option_link) {
+		if (base) {
+			if (!get_link_from_commit(oc->repo, &option_link_buf, base, &repl)) {
+				return error(_("base commit %s has no history link trailer"),
+					oid_to_hex(&base->object.oid));
+			}
+		} else if (oc->rebase_head) {
+			if (!get_link_from_commit(oc->repo, &option_link_buf, oc->rebase_head, &repl)) {
+				return error(_("Rebased merge commit %s has no history link trailer"),
+					oid_to_hex(&oc->rebase_head->object.oid));
+			}
+		} else
+			die(_("History link must be set with -X link=<remote>"));
+		option_link = option_link_buf.buf;
+	}
+
+	if (author)
+		author_ident = xmemdupz(author, author_len);
+
+	strbuf_addf(&buf, "History-Link: %s\n"
+		"\n"
+		HISTORY_LINK_TRAILER ": %s %s\n",
+		find_unique_abbrev(&commit->object.oid, DEFAULT_ABBREV),
+		option_link,
+		commit_oid);
+
+	/* We are going to make a new commit. */
+	git_committer_info(IDENT_STRICT);
+
+	if (commit_tree(buf.buf, buf.len, the_hash_algo->empty_tree, NULL,
+			placeholder, author_ident, oc->sign_commit)) {
+		/* replacement commit already exist*/
+		die(_("failed to write commit object"));
+	}
+	strbuf_release(&buf);
+
+	placeholder_oid = oid_to_hex(placeholder);
+
+	strbuf_addf(oc->merge_msg, "\n" HISTORY_LINK_TRAILER ": %s %s %s\n",
+		option_link,
+		commit_oid,
+		placeholder_oid);
+
+	/* Ignore error - the ref may already exist, the same commit is merged
+	 * elsewhere at the same COMMIT_DATE_TIME
+	 */
+	replace_object_oid(
+		placeholder_oid,  placeholder,
+		commit_oid, &commit->object.oid,
+		1, 0);
+	free(author_ident);
+	unuse_commit_buffer(commit, buffer);
+	strbuf_release(&option_link_buf);
+	return 0;
+}
+
 struct commit_list * write_merge_heads(const struct merge_options_common *oc,
 		const struct merge_xopts_common *xc,
-		struct commit_list *remoteheads)
+		struct commit_list *remoteheads,
+		struct commit_list *bases)
 {
 	struct commit_list *j;
+	const struct commit_list *base;
 	struct commit_list *replaced_heads = NULL;
+	struct commit_list **replaced_heads_tail = &replaced_heads;
 	struct strbuf buf = STRBUF_INIT;
 
-	for (j = remoteheads; j; j = j->next) {
+	for (j = remoteheads, base = bases; j; j = j->next, base = base ? base->next : NULL) {
 		const struct object_id *oid;
 		struct commit *c = j->item;
 		struct merge_remote_desc *desc;
+		struct object_id placeholder;
+		const struct object_id *repl;
 
 		desc = merge_remote_util(c);
 		if (desc && desc->obj) {
@@ -260,9 +423,48 @@ struct commit_list * write_merge_heads(const struct merge_options_common *oc,
 		} else {
 			oid = &c->object.oid;
 		}
+		if (c->object.flags & HISTLINK) {
+			if (oc->rebase_head) {
+				struct strbuf option_link = STRBUF_INIT;
+				struct commit *repl = NULL;
+
+				if (get_link_from_commit(oc->repo, &option_link, c, &repl)) {
+					remove_hlink_in_merge_msg(oc->repo, oc->merge_msg, repl);
+				}
+				// copy_replace_object_oid(&oc->rebase_head->parents->next->item->object.oid, &c->object.oid);
+				strbuf_release(&option_link);
+			} else {
+				repl = lookup_replace_object(oc->repo,
+					&c->object.oid);
+				if (repl == &c->object.oid) {
+					/* Only prepare a link if the existing item is not already
+						* a placeholder */
+					if (prepare_histlink_commit(oc, xc, c, base ? base->item : NULL, &placeholder)) {
+						die(_("failed to prepare history link"));
+					}
+					oid = &placeholder;
+				} else if (xc->option_link) {
+					struct commit *orig_commit = lookup_commit(oc->repo, repl);
+					remove_hlink_in_merge_msg(oc->repo, oc->merge_msg, c);
+					if (prepare_histlink_commit(oc, xc, orig_commit, base->item, &placeholder)) {
+						die(_("failed to prepare history link"));
+					}
+					oid = &placeholder;
+				} else {
+					assert(want_history_link(xc) &&
+						"No commits should be marked HISTLINK when removing links");
+					if (is_history_link_removal(xc))
+						oid = repl;
+				}
+			}
+		}
 		// FIXME: Memory leak in 6443.3
-		commit_list_insert(lookup_commit(oc->repo, oid), &replaced_heads);
-		strbuf_addf(&buf, "%s\n", oid_to_hex(oid));
+		{
+			struct object *obj = parse_object(oc->repo, oid);
+			c = (struct commit *)repo_peel_to_type(oc->repo, NULL, 0, obj, OBJ_COMMIT);
+			replaced_heads_tail = commit_list_append(c, replaced_heads_tail);
+		}
+		strbuf_addf(&buf, "%s\n", oid_to_hex(&c->object.oid));
 	}
 	write_file_buf(git_path_merge_head(the_repository), buf.buf, buf.len);
 
@@ -278,9 +480,11 @@ struct commit_list * write_merge_heads(const struct merge_options_common *oc,
 struct commit_list * write_merge_state(const struct merge_options_common *oc,
 	const struct merge_xopts_common *xc,
 	struct commit_list *remoteheads,
+	struct commit_list *bases,
 	int add_nl)
 {
-	struct commit_list * replaced_heads = write_merge_heads(oc, xc, remoteheads);
+	struct commit_list * replaced_heads =
+		write_merge_heads(oc, xc, remoteheads, bases);
 	if (add_nl)
 		strbuf_addch(oc->merge_msg, '\n');
 	write_file_buf(git_path_merge_msg(the_repository), oc->merge_msg->buf,
@@ -381,7 +585,15 @@ int parse_merge_common_opt(struct merge_xopts_common *opt, const char *s)
 		opt->renormalize = 1;
 	else if (!strcmp(s, "no-renormalize"))
 		opt->renormalize = 0;
-	else
+	else if (!strcmp(s, "no-link"))
+		remove_history_link(opt);
+	else if (skip_prefix(s, "link=", &arg)) {
+		struct option o = {
+			.value = &opt->option_link,
+		};
+		if (option_parse_link(&o, arg, 0))
+			return -1;
+	} else
 		return 0;
 	return 1;
 }

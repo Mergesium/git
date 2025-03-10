@@ -72,19 +72,21 @@ enum ll_merge_result merge_ort_wrap(
 			struct merge_options_common *oc,
 			struct merge_xopts_common *xc,
 		    struct commit *head_commit,
-		    struct commit_list *remoteheads)
+		    struct commit_list *remoteheads,
+			struct commit_list **bases)
 {
 	struct commit *branch = NULL;
-	struct commit_list *common = NULL;
 
 	if (remoteheads && !remoteheads->next) {
 		branch = remoteheads->item;
-		common = repo_get_merge_bases(oc->repo, head_commit, branch);
+		*bases = repo_get_merge_bases(oc->repo, head_commit, branch);
 	}
 
 	struct merge_options opt = {
 		.xc = xc,
 	};
+
+	xc->option_link	= oc->option_link;
 
 	assert(remoteheads);
 	assert(!remoteheads->next);
@@ -92,7 +94,7 @@ enum ll_merge_result merge_ort_wrap(
 	init_merge_recursive_options(&opt, oc, xc);
 
 	enum ll_merge_result common_res =
-		merge_common_scenarios_multibase(oc, opt.xc, head_commit, remoteheads, common);
+		merge_common_scenarios_multibase(oc, opt.xc, head_commit, remoteheads, *bases);
 	if (common_res != LL_MERGE_CONFLICTS_UNRESOLVED)
 		return common_res;
 
@@ -100,14 +102,15 @@ enum ll_merge_result merge_ort_wrap(
 	opt.branch1 = oc->head_label;
 	opt.branch2 = merge_remote_util(branch)->name;
 
-	common = reverse_commit_list(common);
+	struct commit_list *rev_bases =
+		reverse_commit_list(copy_commit_list(*bases));
 
 	struct merge_ort_result tmp;
 	struct tree *head = repo_get_commit_tree(opt.repo, head_commit);
 	if (ort_unclean(&opt, head))
 		return -1;
 	memset(&tmp, 0, sizeof(tmp));
-	merge_incore_recursive(&opt, common, head_commit, branch, &tmp);
+	merge_incore_recursive(&opt, rev_bases, head_commit, branch, &tmp);
 	merge_switch_to_result(&opt, head, &tmp, 1, 1);
 
 	return ll_result_from_clean(tmp.clean);

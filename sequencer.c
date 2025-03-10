@@ -1399,6 +1399,7 @@ static int parse_head(struct repository *r, struct commit **head)
 static int try_to_commit(struct repository *r,
 			 struct strbuf *msg, const char *author,
 			 struct replay_opts *opts, unsigned int flags,
+			 struct object_id *old_oid,
 			 struct object_id *oid)
 {
 	struct object_id tree;
@@ -1559,6 +1560,7 @@ static int try_to_commit(struct repository *r,
 		res = error(_("failed to write commit object"));
 		goto out;
 	}
+	copy_replace_object_oid(old_oid, oid);
 
 	if (update_head_with_reflog(current_head, oid,
 				    getenv("GIT_REFLOG_ACTION"), msg, &err)) {
@@ -1596,7 +1598,7 @@ static int do_commit(struct repository *r,
 	int res = 1;
 
 	if (!(flags & EDIT_MSG) && !(flags & VERIFY_MSG)) {
-		struct object_id oid;
+		struct object_id new_oid;
 		struct strbuf sb = STRBUF_INIT;
 
 		if (msg_file && strbuf_read_file(&sb, msg_file, 2048) < 0)
@@ -1605,14 +1607,14 @@ static int do_commit(struct repository *r,
 					   msg_file);
 
 		res = try_to_commit(r, msg_file ? &sb : NULL,
-				    author, opts, flags, &oid);
+				    author, opts, flags, oid, &new_oid);
 		strbuf_release(&sb);
 		if (!res) {
 			refs_delete_ref(get_main_ref_store(r), "",
 					"CHERRY_PICK_HEAD", NULL, 0);
 			unlink(git_path_merge_msg(r));
 			if (!is_rebase_i(opts))
-				print_commit_summary(r, NULL, &oid,
+				print_commit_summary(r, NULL, &new_oid,
 						SUMMARY_SHOW_AUTHOR_DATE);
 			return res;
 		}
@@ -3832,7 +3834,7 @@ static int do_merge(struct repository *r,
 	int run_commit_flags = 0;
 	struct strbuf ref_name = STRBUF_INIT;
 	struct commit *head_commit, *merge_commit, *i;
-	struct commit_list *bases, *j;
+	struct commit_list *bases = NULL, *j;
 	struct commit_list *to_merge = NULL, **tail = &to_merge;
 	const char *strategy = !opts->xopts_nr &&
 		(!opts->strategy ||
@@ -3953,6 +3955,7 @@ static int do_merge(struct repository *r,
 				    oid_to_hex(&commit->object.oid));
 			goto leave_merge;
 		}
+		// TODO: Remove this author script, seems leftover
 		write_author_script(message);
 		find_commit_subject(message, &body);
 		len = strlen(body);
@@ -4063,6 +4066,7 @@ static int do_merge(struct repository *r,
 
 	oc.overwrite_ignore = 0;
 	oc.allow_unrelated_histories = -1;
+	oc.option_link = NULL;
 	oc.option_commit = 1;
 	oc.show_progress = 0;
 	oc.xopts_nr = opts->xopts_nr;
@@ -4070,14 +4074,15 @@ static int do_merge(struct repository *r,
 	oc.head_label = "HEAD";
 	assert((!commit || merge_msg.alloc) && "merge_msg should be allocated, to allow appending");
 	oc.merge_msg = &merge_msg;
+	oc.rebase_head = commit;
 	xc.conflictLabels = MERGE_CONFLICT_LABELS_BASIC;
 	merge_options_common_config(&oc);
 
 	enum ll_merge_result mr;
 	if (!opts->strategy || !strcmp(opts->strategy, "ort")) {
-		mr = merge_ort_wrap(&oc, &xc, head_commit, to_merge);
+		mr = merge_ort_wrap(&oc, &xc, head_commit, to_merge, &bases);
 	} else {
-		mr = merge_recursive_wrap(&oc, &xc, head_commit, to_merge);
+		mr = merge_recursive_wrap(&oc, &xc, head_commit, to_merge, &bases);
 	}
 	ret = ll_result_tristate(mr);
 	if (ret <= 0)
@@ -4128,7 +4133,7 @@ static int do_merge(struct repository *r,
 		*check_todo = 1;
 		run_commit_flags |= EDIT_MSG | VERIFY_MSG;
 	}
-	struct commit_list *replaced_heads = write_merge_state(&oc, &xc, to_merge, 0);
+	struct commit_list *replaced_heads = write_merge_state(&oc, &xc, to_merge, bases, 0);
 	free_commit_list(replaced_heads);
 	const char *msg = git_path_merge_msg(r);
 	ret = !!run_git_commit(msg, opts,

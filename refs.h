@@ -945,4 +945,13 @@ int replace_object_oid(const char *object_ref,
 				   int silent,
 			       int force);
 
+/*
+ * Preserves replacement (graft) refs. If the "from" commit doesn't have
+ * a replace ref, none is set on "to".
+ * Otherwise, the content of the "from" commit is copied to "to"
+ */
+void copy_replace_object_oid(
+	struct object_id *from,
+	struct object_id *to);
+
 #endif /* REFS_H */

@@ -1820,6 +1820,16 @@ int cmd_commit(int argc, const char **argv, const char *prefix)
 		rollback_index_files();
 		die(_("failed to write commit object"));
 	}
+	struct strbuf option_link = STRBUF_INIT;
+	struct commit *repl = NULL;
+	struct commit *commit = lookup_commit(the_repository, &oid);
+	if (get_link_from_commit(the_repository, &option_link, commit, &repl)) {
+		replace_object_oid(
+			oid_to_hex(&oid),  &oid,
+			oid_to_hex(&repl->object.oid), &repl->object.oid,
+			1, 0);
+	}
+	strbuf_release(&option_link);
 	strbuf_release(&author_ident);
 	free_commit_extra_headers(extra);
 
