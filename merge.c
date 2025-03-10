@@ -280,6 +280,33 @@ struct commit_list * write_merge_state(const struct merge_options_common *oc,
 	return replaced_heads;
 }
 
+static int git_merge_config(const char *var, const char *value, void *cb)
+{
+	struct merge_xopts_common *xc = cb;
+
+	if (!strcmp(var, "merge.conflictlabels")) {
+		if (!value)
+			die("'%s' is not a boolean", var);
+		if (!strcmp(value, "none"))
+			xc->conflictLabels = MERGE_CONFLICT_LABELS_NONE;
+		else if (!strcmp(value, "basic"))
+			xc->conflictLabels = MERGE_CONFLICT_LABELS_BASIC;
+		else if (!strcmp(value, "exact"))
+			xc->conflictLabels = MERGE_CONFLICT_LABELS_EXACT;
+		else if (!strcmp(value, "tags"))
+			xc->conflictLabels = MERGE_CONFLICT_LABELS_TAGS;
+		/*
+		 * Please update _git_checkout() in
+		 * git-completion.bash when you add new merge config
+		 */
+		else
+			die("unknown conflict label option '%s' given for '%s'",
+			    value, var);
+		return 0;
+	}
+	return git_default_config(var, value, cb);
+}
+
 void merge_options_common_config(struct merge_options_common *opt)
 {
 	const char *merge_verbosity;
@@ -302,6 +329,8 @@ void merge_xopts_common_config(struct merge_xopts_common *xopt)
 	int renormalize = DEFAULT_MERGE_RENORMALIZE;
 	git_config_get_bool("merge.renormalize", &renormalize);
 	xopt->renormalize = renormalize;
+
+	git_config(git_merge_config, xopt);
 }
 
 /* return -1 for error, 0 for not processed, 1 for processed */
