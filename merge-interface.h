@@ -26,6 +26,13 @@ struct merge_xopts_common {
 		MERGE_VARIANT_THEIRS = XDL_MERGE_FAVOR_THEIRS,
 	} recursive_variant : 2;
 
+    enum {
+		MERGE_CONFLICT_LABELS_NONE,
+		MERGE_CONFLICT_LABELS_BASIC,
+		MERGE_CONFLICT_LABELS_EXACT,
+		MERGE_CONFLICT_LABELS_TAGS,
+    } conflictLabels : 2;
+
 	char const *subtree_shift;
 };
 #define MERGE_XOPTS_COMMON_INIT { 0 }

@@ -3994,6 +3994,7 @@ static int do_merge(struct repository *r,
 	oc.head_label = "HEAD";
 	assert((!commit || merge_msg.alloc) && "merge_msg should be allocated, to allow appending");
 	oc.merge_msg = &merge_msg;
+	xc.conflictLabels = MERGE_CONFLICT_LABELS_BASIC;
 	merge_options_common_config(&oc);
 
 	enum ll_merge_result mr;

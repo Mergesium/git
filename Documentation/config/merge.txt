@@ -13,6 +13,30 @@ merge.conflictStyle::
 	the conflict region when those matching lines appear near either
 	the beginning or end of a conflict region.
 
+merge.conflictLabels::
+	Specify what content should be used to label the 'ours' and 'theirs'
+	side of a conflict marker. Currently the 'guided' strategy uses
+	this setting. The options are:
++
+* `none` - no information at all will be used.
+* `basic` - this is the content used traditionally by the recursive
+  merge strategy. The "ours" side label is typically "HEAD", and the
+  remote side is labelled with the same text you provided on the merge
+  command line, which could be a branch name, a commit sha1 or a label.
+* `exact` (default) - the commit ranges being merged. Eg. the "ours" side might
+  read "HEAD (ab1200c..ff783aa)" where the range is from the common
+  ancestor to the actual HEAD commit, and the "theirs" side might be
+  "882baba..91000af" where the rage is from the merge base to the
+  commit/branch tip being merged. If this is the first merge of the
+  branch into the head, the start of the range will be the same (ie,
+  the merge base is the same as the common ancestor).
+* `tags` - instead of commit hashes, the most recent tags will be used
+  for the beginning of the range, and the tags at the end of the range
+  or hashes of those commits will be used. The ranges will contain the
+  full range of commits participating in the conflict, although they
+  may contain more commits if the common ancestor and/or merge base
+  are not tagged. Examples: "HEAD (v3.9..ff783aa)" and "v3.9.3..91000af"
+
 merge.defaultToUpstream::
 	If merge is called without any commit argument, merge the upstream
 	branches configured for the current branch by using their last
