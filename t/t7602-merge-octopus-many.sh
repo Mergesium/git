@@ -4,6 +4,8 @@ test_description='git merge
 
 Testing octopus merge with more than 25 refs.'
 
+strategy=ort
+
 . ./test-lib.sh
 
 test_expect_success 'setup' '
@@ -77,13 +79,13 @@ Merge made by the 'recursive' strategy.
 EOF
 
 test_expect_success 'merge reduces irrelevant remote heads' '
-	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
+	if test "$strategy" = ort
 	then
 		mv expected expected.tmp &&
 		sed s/recursive/ort/ expected.tmp >expected &&
 		rm expected.tmp
 	fi &&
-	GIT_MERGE_VERBOSITY=0 git merge c4 c5 >actual &&
+	GIT_MERGE_VERBOSITY=0 git merge -s $strategy c4 c5 >actual &&
 	test_cmp expected actual
 '
 

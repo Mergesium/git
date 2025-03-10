@@ -4,6 +4,8 @@ test_description='git-merge
 
 Do not overwrite changes.'
 
+strategy=ort
+
 GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME=main
 export GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME
 
@@ -101,7 +103,7 @@ test_expect_success 'will not overwrite unstaged changes in renamed file' '
 	git mv c1.c other.c &&
 	git commit -m rename &&
 	cp important other.c &&
-	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
+	if test "$strategy" = ort
 	then
 		test_must_fail git merge c1a >out 2>err &&
 		test_i18ngrep "would be overwritten by merge" err &&
