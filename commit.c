@@ -1637,6 +1637,7 @@ struct commit_list **commit_list_append(struct commit *commit,
 {
 	struct commit_list *new_commit = xmalloc(sizeof(struct commit_list));
 	new_commit->item = commit;
+	assert(*next == NULL && "should not append in the middle of commit list");
 	*next = new_commit;
 	new_commit->next = NULL;
 	return &new_commit->next;

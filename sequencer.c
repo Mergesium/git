@@ -3832,7 +3832,7 @@ static int do_merge(struct repository *r,
 	int run_commit_flags = 0;
 	struct strbuf ref_name = STRBUF_INIT;
 	struct commit *head_commit, *merge_commit, *i;
-	struct commit_list *bases, *j;
+	struct commit_list *bases = NULL, *j;
 	struct commit_list *to_merge = NULL, **tail = &to_merge;
 	const char *strategy = !opts->xopts_nr &&
 		(!opts->strategy ||
@@ -3953,6 +3953,7 @@ static int do_merge(struct repository *r,
 				    oid_to_hex(&commit->object.oid));
 			goto leave_merge;
 		}
+		// TODO: Remove this author script, seems leftover
 		write_author_script(message);
 		find_commit_subject(message, &body);
 		len = strlen(body);
@@ -4063,6 +4064,7 @@ static int do_merge(struct repository *r,
 
 	oc.overwrite_ignore = 0;
 	oc.allow_unrelated_histories = -1;
+	oc.option_link = NULL;
 	oc.option_commit = 1;
 	oc.show_progress = 0;
 	oc.xopts_nr = opts->xopts_nr;
@@ -4070,14 +4072,15 @@ static int do_merge(struct repository *r,
 	oc.head_label = "HEAD";
 	assert((!commit || merge_msg.alloc) && "merge_msg should be allocated, to allow appending");
 	oc.merge_msg = &merge_msg;
+	oc.rebase_head = commit;
 	xc.conflictLabels = MERGE_CONFLICT_LABELS_BASIC;
 	merge_options_common_config(&oc);
 
 	enum ll_merge_result mr;
 	if (!opts->strategy || !strcmp(opts->strategy, "ort")) {
-		mr = merge_ort_wrap(&oc, &xc, head_commit, to_merge);
+		mr = merge_ort_wrap(&oc, &xc, head_commit, to_merge, &bases);
 	} else {
-		mr = merge_recursive_wrap(&oc, &xc, head_commit, to_merge);
+		mr = merge_recursive_wrap(&oc, &xc, head_commit, to_merge, &bases);
 	}
 	ret = ll_result_tristate(mr);
 	if (ret <= 0)
@@ -4128,7 +4131,7 @@ static int do_merge(struct repository *r,
 		*check_todo = 1;
 		run_commit_flags |= EDIT_MSG | VERIFY_MSG;
 	}
-	struct commit_list *replaced_heads = write_merge_state(&oc, &xc, to_merge, 0);
+	struct commit_list *replaced_heads = write_merge_state(&oc, &xc, to_merge, bases, 0);
 	free_commit_list(replaced_heads);
 	const char *msg = git_path_merge_msg(r);
 	ret = !!run_git_commit(msg, opts,

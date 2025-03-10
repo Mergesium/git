@@ -30,6 +30,7 @@ enum ll_merge_result merge_ort_wrap(
 			const struct merge_options_common *oc,
 			struct merge_xopts_common *xc,
 		    struct commit *head_commit,
-		    struct commit_list *remoteheads);
+		    struct commit_list *remoteheads,
+			struct commit_list **bases);
 
 #endif

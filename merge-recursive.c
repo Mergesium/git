@@ -3591,7 +3591,7 @@ static int merge_trees_internal(struct merge_options *opt,
 static int merge_recursive_internal(struct merge_options *opt,
 				    struct commit *h1,
 				    struct commit *h2,
-				    struct commit_list *merge_bases,
+				    struct commit_list **bases,
 				    struct commit **result)
 {
 	struct commit_list *iter;
@@ -3600,6 +3600,7 @@ static int merge_recursive_internal(struct merge_options *opt,
 	int clean;
 	const char *ancestor_name;
 	struct strbuf merge_base_abbrev = STRBUF_INIT;
+	struct commit_list *merge_bases = *bases;
 
 	if (show(opt, 4)) {
 		output(opt, 4, _("Merging:"));
@@ -3609,7 +3610,7 @@ static int merge_recursive_internal(struct merge_options *opt,
 
 	if (!merge_bases) {
 		merge_bases = get_merge_bases(h1, h2);
-		merge_bases = reverse_commit_list(merge_bases);
+		*bases = merge_bases = reverse_commit_list(merge_bases);
 	}
 
 	if (show(opt, 5)) {
@@ -3621,7 +3622,8 @@ static int merge_recursive_internal(struct merge_options *opt,
 			output_commit_title(opt, iter->item);
 	}
 
-	merged_merge_bases = pop_commit(&merge_bases);
+	merged_merge_bases = merge_bases->item;
+	merge_bases = merge_bases->next;
 	if (merged_merge_bases == NULL) {
 		/* if there is no common ancestor, use an empty tree */
 		struct tree *tree;
@@ -3641,6 +3643,7 @@ static int merge_recursive_internal(struct merge_options *opt,
 		ancestor_name = merge_base_abbrev.buf;
 	}
 
+	struct commit_list *one_base = NULL;
 	for (iter = merge_bases; iter; iter = iter->next) {
 		const char *saved_b1, *saved_b2;
 		opt->priv->call_depth++;
@@ -3658,8 +3661,9 @@ static int merge_recursive_internal(struct merge_options *opt,
 		opt->branch1 = "Temporary merge branch 1";
 		opt->branch2 = "Temporary merge branch 2";
 		if (merge_recursive_internal(opt, merged_merge_bases, iter->item,
-					     NULL, &merged_merge_bases) < 0)
+					     &one_base, &merged_merge_bases) < 0)
 			return -1;
+		pop_commit(&one_base);
 		opt->branch1 = saved_b1;
 		opt->branch2 = saved_b2;
 		opt->priv->call_depth--;
@@ -3780,14 +3784,14 @@ int merge_recursive_trees(struct merge_options *opt,
 enum ll_merge_result merge_recursive_wrap(const struct merge_options_common *oc,
 		    struct merge_xopts_common *xc,
 		    struct commit *head_commit,
-		    struct commit_list *remoteheads)
+		    struct commit_list *remoteheads,
+			struct commit_list **bases)
 {
 	struct commit *branch = NULL;
-	struct commit_list *common = NULL;
 
 	if (remoteheads && !remoteheads->next) {
 		branch = remoteheads->item;
-		common = repo_get_merge_bases(oc->repo, head_commit, branch);
+		*bases = repo_get_merge_bases(oc->repo, head_commit, branch);
 	}
 
 	assert(remoteheads);
@@ -3796,8 +3800,9 @@ enum ll_merge_result merge_recursive_wrap(const struct merge_options_common *oc,
 	struct commit *result;
 	struct merge_options opt = MERGE_RECURSIVE_OPTIONS_INIT;
 
+	xc->option_link = oc->option_link;
 	enum ll_merge_result common_res =
-		merge_common_scenarios_multibase(oc, xc, head_commit, remoteheads, common);
+		merge_common_scenarios_multibase(oc, xc, head_commit, remoteheads, *bases);
 	if (common_res != LL_MERGE_CONFLICTS_UNRESOLVED)
 		return common_res;
 
@@ -3808,18 +3813,17 @@ enum ll_merge_result merge_recursive_wrap(const struct merge_options_common *oc,
 	opt.branch1 = oc->head_label;
 	opt.branch2 = merge_remote_util(branch)->name;
 
-	int clean = merge_recursive(&opt, head_commit, branch, common, &result);
+	int clean = merge_recursive(&opt, head_commit, branch, bases, &result);
 	return ll_result_from_clean(clean);
 }
 
 int merge_recursive(struct merge_options *opt,
 		    struct commit *h1,
 		    struct commit *h2,
-		    struct commit_list *common,
+		    struct commit_list **common,
 		    struct commit **result)
 {
 	int clean;
-	struct commit_list *merge_bases;
 
 	assert(opt->ancestor == NULL ||
 	       !strcmp(opt->ancestor, "constructed merge base"));
@@ -3830,9 +3834,9 @@ int merge_recursive(struct merge_options *opt,
 	if (merge_start(opt, repo_get_commit_tree(opt->repo, h1)))
 		return -1;
 
-	merge_bases = reverse_commit_list(common);
+	*common = reverse_commit_list(*common);
 
-	clean = merge_recursive_internal(opt, h1, h2, merge_bases, result);
+	clean = merge_recursive_internal(opt, h1, h2, common, result);
 	merge_finalize(opt);
 	return clean;
 }
@@ -3884,7 +3888,7 @@ int merge_recursive_generic(struct merge_options *opt,
 	}
 
 	repo_hold_locked_index(opt->repo, &lock, LOCK_DIE_ON_ERROR);
-	clean = merge_recursive(opt, head_commit, next_commit, ca,
+	clean = merge_recursive(opt, head_commit, next_commit, &ca,
 				result);
 	if (clean < 0) {
 		rollback_lock_file(&lock);

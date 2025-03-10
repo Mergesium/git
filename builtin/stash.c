@@ -509,6 +509,8 @@ static void restore_merge_state(struct stash_info *info,
 	struct commit_list *replaced_heads;
 	const struct merge_options_common oc = {
 		.fast_forward = FF_ALLOW,
+		.sign_commit = NULL,
+		.option_link = NULL,
 		.allow_unrelated_histories = 0,
 		.merge_msg = &merge_msg,
 	};
@@ -519,7 +521,7 @@ static void restore_merge_state(struct stash_info *info,
 			strbuf_add(&merge_msg, next, size - (next-buf));
 		}
 	}
-	replaced_heads = write_merge_state(&oc, &xc, i_commit->parents->next, 0);
+	replaced_heads = write_merge_state(&oc, &xc, i_commit->parents->next, NULL, 0);
 	free_commit_list(replaced_heads);
 }
 

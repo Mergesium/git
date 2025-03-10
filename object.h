@@ -78,7 +78,7 @@ struct object_array {
  * reflog.c:                           10--12
  * builtin/show-branch.c:    0-------------------------------------------26
  * builtin/unpack-objects.c:                                 2021
- * merge.c:                                         16---- ----------24
+ * merge.c:                                       15------ --------------26
  * log-tree.c:                                             19
  */
 #define FLAG_BITS  28
