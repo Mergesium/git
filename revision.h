@@ -376,6 +376,12 @@ void repo_init_revisions(struct repository *r,
  */
 int setup_revisions(int argc, const char **argv, struct rev_info *revs,
 		    struct setup_revision_opt *);
+void free_revisions(struct rev_info *revs);
+/* clear_revisions empties walked commits, but keeps
+ * command-line and config options, making the struct
+ * ready for another walk with the same options.
+ */
+void clear_revisions(struct rev_info *revs);
 
 void parse_revision_opt(struct rev_info *revs, struct parse_opt_ctx_t *ctx,
 			const struct option *options,

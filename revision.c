@@ -1500,6 +1500,12 @@ static void add_rev_cmdline(struct rev_info *revs,
 	info->rev[nr].flags = flags;
 	info->nr++;
 }
+static void free_rev_cmdline(struct rev_info *revs)
+{
+	for (unsigned int i = 0; i < revs->cmdline.nr; i++)
+		free(revs->cmdline.rev[i].name);
+	free(revs->cmdline.rev);
+}
 
 static void add_rev_cmdline_list(struct rev_info *revs,
 				 struct commit_list *commit_list,
@@ -2923,6 +2929,21 @@ int setup_revisions(int argc, const char **argv, struct rev_info *revs, struct s
 	return left;
 }
 
+void clear_revisions(struct rev_info *revs)
+{
+	object_array_clear(&revs->pending);
+	// free(revs->pending);
+	diff_free(&revs->diffopt);
+}
+void free_revisions(struct rev_info *revs)
+{
+	free_rev_cmdline(revs);
+	clear_revisions(revs);
+	if (revs->mailmap) {
+		clear_mailmap(revs->mailmap);
+		free(revs->mailmap);
+	}
+}
 static void add_child(struct rev_info *revs, struct commit *parent, struct commit *child)
 {
 	struct commit_list *l = xcalloc(1, sizeof(*l));
@@ -3581,15 +3602,19 @@ static void expand_topo_walk(struct rev_info *revs, struct commit *commit)
 int prepare_revision_walk(struct rev_info *revs)
 {
 	int i;
-	struct object_array old_pending;
+	struct object_array requested = revs->pending;
 	struct commit_list **next = &revs->commits;
 
-	memcpy(&old_pending, &revs->pending, sizeof(old_pending));
+#if TRACE
+		fprintf(stderr, _("%s at %s:%i     requested %i\n"), __FUNCTION__, __FILE__, __LINE__,
+			requested.nr);
+#endif
+//	memcpy(&old_pending, &revs->pending, sizeof(old_pending));
 	revs->pending.nr = 0;
 	revs->pending.alloc = 0;
 	revs->pending.objects = NULL;
-	for (i = 0; i < old_pending.nr; i++) {
-		struct object_array_entry *e = old_pending.objects + i;
+	for (i = 0; i < requested.nr; i++) {
+		struct object_array_entry *e = requested.objects + i;
 		struct commit *commit = handle_commit(revs, e);
 		if (commit) {
 			if (!(commit->object.flags & SEEN)) {
@@ -3598,7 +3623,10 @@ int prepare_revision_walk(struct rev_info *revs)
 			}
 		}
 	}
-	object_array_clear(&old_pending);
+	object_array_clear(&revs->pending);
+	revs->pending = requested;
+	assert(revs->pending.objects == requested.objects &&
+		"Must return with the same list as called to the outer loop");
 
 	/* Signal whether we need per-parent treesame decoration */
 	if (revs->simplify_merges ||
