@@ -13,6 +13,7 @@
 #include "merge.h"
 #include "reflog-walk.h"
 #include "refs.h"
+#include "repository.h"
 #include "string-list.h"
 #include "color.h"
 #include "gpg-interface.h"
@@ -22,7 +23,6 @@
 #include "range-diff.h"
 #include "strmap.h"
 
-static struct decoration name_decoration = { "object names" };
 static int decoration_loaded;
 static int decoration_flags;
 
@@ -71,18 +71,34 @@ int parse_decorate_color_config(const char *var, const char *slot_name, const ch
 #define decorate_get_color_opt(o, ix) \
 	decorate_get_color((o)->use_color, ix)
 
-void add_name_decoration(enum decoration_type type, const char *name, struct object *obj)
+void repo_add_name_decoration(struct repository *r, enum decoration_type type, const char *name, struct object *obj)
 {
 	struct name_decoration *res;
 	FLEX_ALLOC_STR(res, name, name);
 	res->type = type;
-	res->next = add_decoration(&name_decoration, obj, res);
+	res->next = add_decoration(&r->name_decoration, obj, res);
 }
 
-const struct name_decoration *get_name_decoration(const struct object *obj)
+const struct name_decoration *repo_lookup_name_decoration(struct repository *r,
+	 const struct object *obj)
 {
-	load_ref_decorations(NULL, DECORATE_SHORT_REFS);
-	return lookup_decoration(&name_decoration, obj);
+	struct object *repo_obj = lookup_object(r, &obj->oid);
+	assert(!repo_obj || repo_obj->type == obj->type);
+	if (repo_obj)
+		return lookup_decoration(&r->name_decoration, repo_obj);
+	return NULL;
+}
+
+void clear_name_decorations(struct decoration *d)
+{
+	struct name_decoration *n, *p;
+
+	for(unsigned int i = 0; i < d->size; ++i)
+	for(p = n = d->entries[i].decoration; n ; p = n) {
+		n = p->next;
+		free(p);
+	}
+	free(d->entries);
 }
 
 static int match_ref_pattern(const char *refname,
@@ -157,7 +173,8 @@ static int add_ref_decoration(const char *refname, const struct object_id *oid,
 		}
 		obj = parse_object(the_repository, &original_oid);
 		if (obj)
-			add_name_decoration(DECORATION_GRAFTED, "replaced", obj);
+			repo_add_name_decoration(the_repository, DECORATION_GRAFTED,
+				"replaced", obj);
 		return 0;
 	}
 
@@ -177,14 +194,14 @@ static int add_ref_decoration(const char *refname, const struct object_id *oid,
 	else if (!strcmp(refname, "HEAD"))
 		deco_type = DECORATION_REF_HEAD;
 
-	add_name_decoration(deco_type, refname, obj);
+	repo_add_name_decoration(the_repository, deco_type, refname, obj);
 	while (obj->type == OBJ_TAG) {
 		if (!obj->parsed)
 			parse_object(the_repository, &obj->oid);
 		obj = ((struct tag *)obj)->tagged;
 		if (!obj)
 			break;
-		add_name_decoration(DECORATION_REF_TAG, refname, obj);
+		repo_add_name_decoration(the_repository, DECORATION_REF_TAG, refname, obj);
 	}
 	return 0;
 }
@@ -194,7 +211,7 @@ static int add_graft_decoration(const struct commit_graft *graft, void *cb_data)
 	struct commit *commit = lookup_commit(the_repository, &graft->oid);
 	if (!commit)
 		return 0;
-	add_name_decoration(DECORATION_GRAFTED, "grafted", &commit->object);
+	repo_add_name_decoration(the_repository, DECORATION_GRAFTED, "grafted", &commit->object);
 	return 0;
 }
 
@@ -218,6 +235,15 @@ void load_ref_decorations(struct decoration_filter *filter, int flags)
 		for_each_ref(add_ref_decoration, filter);
 		head_ref(add_ref_decoration, filter);
 		for_each_commit_graft(add_graft_decoration, filter);
+	}
+}
+
+void load_only_head_decorations(struct repository *r)
+{
+	if (!decoration_loaded) {
+		decoration_loaded = 1;
+		decoration_flags = DECORATE_SHORT_REFS;
+		refs_for_each_fullref_in(get_main_ref_store(r), "refs/heads/", add_ref_decoration, NULL);
 	}
 }
 
@@ -287,7 +313,9 @@ static void show_name(struct strbuf *sb, const struct name_decoration *decoratio
  * The caller makes sure there is no funny color before calling.
  * format_decorations_extended makes sure the same after return.
  */
-void format_decorations_extended(struct strbuf *sb,
+void repo_format_decorations_extended(
+			struct repository *r,
+			struct strbuf *sb,
 			const struct commit *commit,
 			int use_color,
 			const char *prefix,
@@ -300,44 +328,56 @@ void format_decorations_extended(struct strbuf *sb,
 		diff_get_color(use_color, DIFF_COMMIT);
 	const char *color_reset =
 		decorate_get_color(use_color, DECORATION_NONE);
+	int have_decorations = 0;
+	assert(decoration_loaded);
 
-	decoration = get_name_decoration(&commit->object);
-	if (!decoration)
-		return;
+	for (struct repository *deco_store = r;
+		deco_store;
+		deco_store = deco_store->name_decoration.next) {
 
-	current_and_HEAD = current_pointed_by_HEAD(decoration);
-	while (decoration) {
-		/*
-		 * When both current and HEAD are there, only
-		 * show HEAD->current where HEAD would have
-		 * appeared, skipping the entry for current.
-		 */
-		if (decoration != current_and_HEAD) {
-			strbuf_addstr(sb, color_commit);
-			strbuf_addstr(sb, prefix);
-			strbuf_addstr(sb, color_reset);
-			strbuf_addstr(sb, decorate_get_color(use_color, decoration->type));
-			if (decoration->type == DECORATION_REF_TAG)
-				strbuf_addstr(sb, "tag: ");
+		decoration = deco_store == r ?
+			lookup_decoration(&deco_store->name_decoration, &commit->object) :
+			repo_lookup_name_decoration(deco_store, &commit->object);
+		if (!decoration)
+			continue;
 
-			show_name(sb, decoration);
-
-			if (current_and_HEAD &&
-			    decoration->type == DECORATION_REF_HEAD) {
-				strbuf_addstr(sb, " -> ");
+		have_decorations = 1;
+		current_and_HEAD = current_pointed_by_HEAD(decoration);
+		while (decoration) {
+			/*
+			* When both current and HEAD are there, only
+			* show HEAD->current where HEAD would have
+			* appeared, skipping the entry for current.
+			*/
+			if (decoration != current_and_HEAD) {
+				strbuf_addstr(sb, color_commit);
+				strbuf_addstr(sb, prefix);
 				strbuf_addstr(sb, color_reset);
-				strbuf_addstr(sb, decorate_get_color(use_color, current_and_HEAD->type));
-				show_name(sb, current_and_HEAD);
-			}
-			strbuf_addstr(sb, color_reset);
+				strbuf_addstr(sb, decorate_get_color(use_color, decoration->type));
+				if (decoration->type == DECORATION_REF_TAG)
+					strbuf_addstr(sb, "tag: ");
 
-			prefix = separator;
+				show_name(sb, decoration);
+
+				if (current_and_HEAD &&
+					decoration->type == DECORATION_REF_HEAD) {
+					strbuf_addstr(sb, " -> ");
+					strbuf_addstr(sb, color_reset);
+					strbuf_addstr(sb, decorate_get_color(use_color, current_and_HEAD->type));
+					show_name(sb, current_and_HEAD);
+				}
+				strbuf_addstr(sb, color_reset);
+
+				prefix = separator;
+			}
+			decoration = decoration->next;
 		}
-		decoration = decoration->next;
 	}
-	strbuf_addstr(sb, color_commit);
-	strbuf_addstr(sb, suffix);
-	strbuf_addstr(sb, color_reset);
+	if (have_decorations) {
+		strbuf_addstr(sb, color_commit);
+		strbuf_addstr(sb, suffix);
+		strbuf_addstr(sb, color_reset);
+	}
 }
 
 void show_decorations(struct rev_info *opt, struct commit *commit)
@@ -352,7 +392,7 @@ void show_decorations(struct rev_info *opt, struct commit *commit)
 	}
 	if (!opt->show_decorations)
 		return;
-	format_decorations(&sb, commit, opt->diffopt.use_color);
+	format_decorations(opt->repo, &sb, commit, opt->diffopt.use_color);
 	fputs(sb.buf, opt->diffopt.file);
 	strbuf_release(&sb);
 }
@@ -1022,18 +1062,29 @@ static int log_tree_diff(struct rev_info *opt, struct commit *commit, struct log
 	int showed_log;
 	struct commit_list *parents;
 	struct object_id *oid;
-	int is_merge;
-	int all_need_diff = opt->diff || opt->diffopt.flags.exit_with_status;
 
-	if (!all_need_diff && !opt->merges_need_diff)
+	/* Pickaxe, diff-filter and rename following need diffs */
+	if (!((opt->diffopt.pickaxe_opts & DIFF_PICKAXE_KINDS_MASK) ||
+	    opt->diffopt.filter ||
+		opt->full_diff ||
+		((!(opt->diffopt.output_format & DIFF_FORMAT_NO_OUTPUT)) &&
+		opt->diffopt.output_format) ||
+		opt->diffopt.flags.tree_in_recursive ||
+		opt->diffopt.flags.exit_with_status ||
+	    opt->diffopt.flags.follow_renames))
 		return 0;
 
 	parse_commit_or_die(commit);
 	oid = get_commit_tree_oid(commit);
 
 	parents = get_saved_parents(opt, commit);
-	is_merge = parents && parents->next;
-	if (!is_merge && !all_need_diff)
+
+	/* If the commit is a merge, and merge diffs were not specifically requested,
+	 * only the merge graph needs to be shown.
+	 */
+	if (parents && parents->next &&
+		!opt->merges_need_diff &&
+		!opt->merges_imply_patch)
 		return 0;
 
 	/* Root commit? */
@@ -1045,7 +1096,7 @@ static int log_tree_diff(struct rev_info *opt, struct commit *commit, struct log
 		return !opt->loginfo;
 	}
 
-	if (is_merge) {
+	if (parents && parents->next) {
 		int octopus = (parents->next->next != NULL);
 
 		if (opt->remerge_diff) {

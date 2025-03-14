@@ -470,13 +470,12 @@ static int cmd_log_walk(struct rev_info *rev)
 	rev->diffopt.degraded_cc_to_c = saved_dcctc;
 	rev->diffopt.needed_rename_limit = saved_nrl;
 	rev->diffopt.no_free = 0;
-	diff_free(&rev->diffopt);
 
 	if (rev->remerge_diff) {
 		tmp_objdir_destroy(rev->remerge_objdir);
 		rev->remerge_objdir = NULL;
 	}
-
+	clear_revisions(rev);
 	if (rev->diffopt.output_format & DIFF_FORMAT_CHECKDIFF &&
 	    rev->diffopt.flags.check_failed) {
 		return 02;
@@ -549,7 +548,6 @@ int cmd_whatchanged(int argc, const char **argv, const char *prefix)
 	repo_init_revisions(the_repository, &rev, prefix);
 	git_config(grep_config, &rev.grep_filter);
 
-	rev.diff = 1;
 	rev.simplify_history = 0;
 	memset(&opt, 0, sizeof(opt));
 	opt.def = "HEAD";
@@ -642,12 +640,16 @@ static int show_tree_object(const struct object_id *oid,
 static void show_setup_revisions_tweak(struct rev_info *rev,
 				       struct setup_revision_opt *opt)
 {
-	if (rev->first_parent_only)
-		diff_merges_default_to_first_parent(rev);
-	else
-		diff_merges_default_to_dense_combined(rev);
-	if (!rev->diffopt.output_format)
-		rev->diffopt.output_format = DIFF_FORMAT_PATCH;
+	if ((rev->diffopt.output_format &
+		(DIFF_FORMAT_NO_OUTPUT | DIFF_FORMAT_SUMMARY)) !=
+			DIFF_FORMAT_NO_OUTPUT) {
+		if (rev->first_parent_only)
+			diff_merges_default_to_first_parent(rev);
+		else
+			diff_merges_suppress(rev);
+		if (!rev->diffopt.output_format)
+			rev->diffopt.output_format = DIFF_FORMAT_PATCH;
+	}
 }
 
 int cmd_show(int argc, const char **argv, const char *prefix)
@@ -665,7 +667,6 @@ int cmd_show(int argc, const char **argv, const char *prefix)
 	repo_init_revisions(the_repository, &rev, prefix);
 	git_config(grep_config, &rev.grep_filter);
 
-	rev.diff = 1;
 	rev.always_show_header = 1;
 	rev.no_walk = 1;
 	rev.diffopt.stat_width = -1; 	/* Scale to real terminal size */
@@ -680,6 +681,7 @@ int cmd_show(int argc, const char **argv, const char *prefix)
 
 	count = rev.pending.nr;
 	objects = rev.pending.objects;
+	assert(rev.pending.objects && "The list of pending objects should not be null");
 	for (i = 0; i < count && !ret; i++) {
 		struct object *o = objects[i].item;
 		const char *name = objects[i].name;
@@ -722,16 +724,13 @@ int cmd_show(int argc, const char **argv, const char *prefix)
 			rev.shown_one = 1;
 			break;
 		case OBJ_COMMIT:
-			rev.pending.nr = rev.pending.alloc = 0;
-			rev.pending.objects = NULL;
-			add_object_array(o, name, &rev.pending);
 			ret = cmd_log_walk(&rev);
 			break;
 		default:
 			ret = error(_("unknown type: %d"), o->type);
 		}
 	}
-	free(objects);
+	free_revisions(&rev);
 	return ret;
 }
 
@@ -772,6 +771,8 @@ static void log_setup_revisions_tweak(struct rev_info *rev,
 
 	if (rev->first_parent_only)
 		diff_merges_default_to_first_parent(rev);
+	if (rev->diffopt.output_format & (~DIFF_FORMAT_NO_OUTPUT))
+		rev->merges_imply_patch |= !!rev->first_parent_only;
 }
 
 int cmd_log(int argc, const char **argv, const char *prefix)
@@ -1880,7 +1881,6 @@ int cmd_format_patch(int argc, const char **argv, const char *prefix)
 	rev.encode_email_headers = default_encode_email_headers;
 	rev.expand_tabs_in_log_default = 0;
 	rev.verbose_header = 1;
-	rev.diff = 1;
 	rev.max_parents = 1;
 	rev.diffopt.flags.recursive = 1;
 	rev.subject_prefix = fmt_patch_subject_prefix;

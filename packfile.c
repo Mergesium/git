@@ -345,13 +345,19 @@ void close_pack(struct packed_git *p)
 
 void close_object_store(struct raw_object_store *o)
 {
-	struct packed_git *p;
+	struct packed_git *p, *next;
 
-	for (p = o->packed_git; p; p = p->next)
+	for (p = o->packed_git; p; p = next) {
+		next = p->next;
 		if (p->do_not_close)
 			BUG("want to close pack marked 'do-not-close'");
-		else
+		else {
 			close_pack(p);
+			hashmap_remove(&o->pack_map, &p->packmap_ent, p);
+			free(p);
+		}
+	}
+	o->packed_git = NULL;
 
 	if (o->multi_pack_index) {
 		close_midx(o->multi_pack_index);

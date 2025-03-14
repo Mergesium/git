@@ -15,7 +15,9 @@
 #include "promisor-remote.h"
 
 /* The main repository */
-static struct repository the_repo;
+static struct repository the_repo = {
+	.name_decoration = { "object names" },
+};
 struct repository *the_repository;
 struct index_state the_index;
 
@@ -27,6 +29,7 @@ void initialize_the_repository(void)
 	the_repo.objects = raw_object_store_new();
 	the_repo.remote_state = remote_state_new();
 	the_repo.parsed_objects = parsed_object_pool_new();
+	init_commit_graph_data_slab(&the_repo.commit_graph_data_slab);
 
 	repo_set_hash_algo(&the_repo, GIT_HASH_SHA1);
 }
@@ -177,6 +180,7 @@ int repo_init(struct repository *repo,
 		goto error;
 
 	repo_set_hash_algo(repo, format.hash_algo);
+	init_commit_graph_data_slab(&repo->commit_graph_data_slab);
 
 	/* take ownership of format.partial_clone */
 	repo->repository_format_partial_clone = format.partial_clone;
@@ -295,7 +299,13 @@ void repo_clear(struct repository *repo)
 		FREE_AND_NULL(repo->remote_state);
 	}
 
+	if (repo->refs_private)
+		ref_store_clear(repo->refs_private);
+
 	repo_clear_path_cache(&repo->cached_paths);
+
+	clear_name_decorations(&repo->name_decoration);
+	clear_commit_graph_data_slab(&repo->commit_graph_data_slab);
 }
 
 int repo_read_index(struct repository *repo)

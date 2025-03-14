@@ -2,6 +2,8 @@
 #define REPOSITORY_H
 
 #include "path.h"
+#include "decorate.h"
+#include "commit-slab-decl.h"
 
 struct config_set;
 struct fsmonitor_settings;
@@ -58,6 +60,13 @@ struct repo_path_cache {
 	char *fetch_head;
 	char *shallow;
 };
+
+struct commit_graph_data {
+	uint32_t graph_pos;
+	timestamp_t generation;
+};
+
+define_shared_commit_slab(commit_graph_data_slab, struct commit_graph_data);
 
 struct repository {
 	/* Environment */
@@ -159,6 +168,10 @@ struct repository {
 	char *repository_format_partial_clone;
 	struct promisor_remote_config *promisor_remote_config;
 
+	struct decoration name_decoration;
+
+	struct commit_graph_data_slab commit_graph_data_slab;
+
 	/* Configurations */
 
 	/* Indicate if a repository has a different 'commondir' from 'gitdir' */
@@ -201,6 +214,7 @@ int repo_submodule_init(struct repository *subrepo,
 			const char *path,
 			const struct object_id *treeish_name);
 void repo_clear(struct repository *repo);
+void clear_name_decorations(struct decoration *d);
 
 /*
  * Populates the repository's index from its index_file, an index struct will

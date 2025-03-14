@@ -15,6 +15,7 @@ struct decoration_entry {
 	void *decoration;
 };
 
+struct repository;
 /*
  * The data structure.
  *
@@ -43,6 +44,18 @@ struct decoration {
 	 * with non-NULL "base" and (size - nr) entries with NULL "base".
 	 */
 	struct decoration_entry *entries;
+
+	/*
+	 * next decoration store. Decoration stores can be chained so
+	 * decorations can be searched in more than one store.
+	 * This is used when displaying a log of merge commits; each merge commit
+	 * is walked individually, with relevant pivots labelled as relevant to
+	 * that merge. The per-merge temporary repository struct will contain
+	 * decorations relevant to that particular merge graph, and
+	 * when displaying the merge tree, additional names (refnames) will be
+	 * searched in the_repository
+	 */
+	struct repository *next;
 };
 
 /*
@@ -57,5 +70,10 @@ void *add_decoration(struct decoration *n, const struct object *obj, void *decor
  * association, this function returns NULL.
  */
 void *lookup_decoration(struct decoration *n, const struct object *obj);
+
+/*
+ * Free decoration data
+ */
+void decoration_clear(struct decoration *n);
 
 #endif

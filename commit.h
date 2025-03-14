@@ -61,8 +61,14 @@ enum decoration_type {
 	DECORATION_GRAFTED,
 };
 
-void add_name_decoration(enum decoration_type type, const char *name, struct object *obj);
-const struct name_decoration *get_name_decoration(const struct object *obj);
+void repo_add_name_decoration(struct repository *r, enum decoration_type type, const char *name, struct object *obj);
+/*
+ * Indirect decoration lookup. The object is looked up in the r repository,
+ * then the local object is looked up in the repository's name_decoration
+ * store
+ */
+const struct name_decoration *repo_lookup_name_decoration(struct repository *r, const struct object *obj);
+
 
 struct commit *lookup_commit(struct repository *r, const struct object_id *oid);
 struct commit *lookup_commit_reference(struct repository *r,
@@ -372,7 +378,12 @@ int compare_commits_by_author_date(const void *a_, const void *b_, void *unused)
 void verify_merge_signature(struct commit *commit, int verbose,
 			    int check_trust);
 
-int compare_commits_by_commit_date(const void *a_, const void *b_, void *unused);
+static inline int compare_commits_by_commit_date(const void *a_, const void *b_, void *unused)
+{
+	/* newer commits with larger date first */
+	return CMP(((struct commit *)b_)->date, ((struct commit *)a_)->date);
+}
+
 int compare_commits_by_gen_then_commit_date(const void *a_, const void *b_, void *unused);
 
 LAST_ARG_MUST_BE_NULL

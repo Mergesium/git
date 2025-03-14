@@ -138,6 +138,24 @@ static struct files_ref_store *files_downcast(struct ref_store *ref_store,
 	return refs;
 }
 
+/*
+ * Free resources associated with the files refstore
+ */
+static void files_ref_store_clear(struct ref_store *ref_store)
+{
+	struct files_ref_store *refs =
+		files_downcast(ref_store, 0, "ref_store_clear");
+
+	chdir_notify_reparent_unregister(&refs->base.gitdir);
+	chdir_notify_reparent_unregister(&refs->gitcommondir);
+
+	clear_loose_ref_cache(refs);
+	refs->packed_ref_store->be->clear(refs->packed_ref_store);
+	free(refs->gitcommondir);
+	base_ref_store_clear(ref_store);
+	free(refs);
+}
+
 static void files_reflog_path_other_worktrees(struct files_ref_store *refs,
 					      struct strbuf *sb,
 					      const char *refname)
@@ -3283,6 +3301,7 @@ struct ref_storage_be refs_be_files = {
 	.next = NULL,
 	.name = "files",
 	.init = files_ref_store_create,
+	.clear = files_ref_store_clear,
 	.init_db = files_init_db,
 	.transaction_prepare = files_transaction_prepare,
 	.transaction_finish = files_transaction_finish,

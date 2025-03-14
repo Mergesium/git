@@ -634,7 +634,7 @@ remotes_remote_get_1(struct remote_state *remote_state, const char *name,
 			read_branches_file(remote_state, ret);
 	}
 	if (name_given && !valid_remote(ret))
-		add_url_alias(remote_state, ret, name);
+		add_url_alias(remote_state, ret, xstrdup(name));
 	if (!valid_remote(ret))
 		return NULL;
 	return ret;
@@ -1478,7 +1478,8 @@ static void add_missing_tags(struct ref *src, struct ref **dst, struct ref ***ds
 			src_commits[nr_src_commits++] = commit;
 		}
 
-		found_commits = get_reachable_subset(sent_tips.tip, sent_tips.nr,
+		found_commits = get_reachable_subset(the_repository,
+							 sent_tips.tip, sent_tips.nr,
 						     src_commits, nr_src_commits,
 						     reachable_flag);
 

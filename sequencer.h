@@ -93,6 +93,7 @@ enum todo_command {
 	TODO_EXEC,
 	TODO_BREAK,
 	TODO_LABEL,
+	TODO_UPDATEREF,
 	TODO_RESET,
 	TODO_MERGE,
 	/* commands that do nothing but are counted for reporting progress */
@@ -104,7 +105,10 @@ enum todo_command {
 
 struct todo_item {
 	enum todo_command command;
+	/* used by fixup, merge "-c" and "-C" options*/
 	struct commit *commit;
+	/* used by label "-r" option */
+	struct strbuf branchname;
 	unsigned int flags;
 	int arg_len;
 	/* The offset of the command and its argument in the strbuf */
@@ -143,13 +147,9 @@ int sequencer_remove_state(struct replay_opts *opts);
 #define TODO_LIST_KEEP_EMPTY (1U << 0)
 #define TODO_LIST_SHORTEN_IDS (1U << 1)
 #define TODO_LIST_ABBREVIATE_CMDS (1U << 2)
-#define TODO_LIST_REBASE_MERGES (1U << 3)
-/*
- * When rebasing merges, commits that do have the base commit as ancestor
- * ("cousins") are *not* rebased onto the new base by default. If those
- * commits should be rebased onto the new base, this flag needs to be passed.
- */
-#define TODO_LIST_REBASE_COUSINS (1U << 4)
+/* was #define TODO_LIST_REBASE_MERGES (1U << 3) */
+#define TODO_LIST_REMOVE_MERGES (1U << 4)
+/* removed #define TODO_LIST_REBASE_COUSINS (1U << 4) */
 #define TODO_LIST_APPEND_TODO_HELP (1U << 5)
 /*
  * When generating a script that rebases merges with `--root` *and* with
@@ -158,9 +158,10 @@ int sequencer_remove_state(struct replay_opts *opts);
 #define TODO_LIST_ROOT_WITH_ONTO (1U << 6)
 #define TODO_LIST_REAPPLY_CHERRY_PICKS (1U << 7)
 #define TODO_LIST_WARN_SKIPPED_CHERRY_PICKS (1U << 8)
+#define TODO_LIST_DONT_RESET_BRANCHES (1U << 9)
 
 int sequencer_make_script(struct repository *r, struct strbuf *out, int argc,
-			  const char **argv, unsigned flags);
+			  const char **argv, const struct commit *head, unsigned flags);
 
 int complete_action(struct repository *r, struct replay_opts *opts, unsigned flags,
 		    const char *shortrevisions, const char *onto_name,
@@ -232,4 +233,6 @@ void sequencer_post_commit_cleanup(struct repository *r, int verbose);
 int sequencer_get_last_command(struct repository* r,
 			       enum replay_action *action);
 int sequencer_determine_whence(struct repository *r, enum commit_whence *whence);
+int sequencer_is_dupe();
+
 #endif /* SEQUENCER_H */

@@ -1384,7 +1384,6 @@ static void write_commit_patch(const struct am_state *state, struct commit *comm
 
 	fp = xfopen(am_path(state, "patch"), "w");
 	repo_init_revisions(the_repository, &rev_info, NULL);
-	rev_info.diff = 1;
 	rev_info.abbrev = 0;
 	rev_info.disable_stdin = 1;
 	rev_info.show_root_diff = 1;
@@ -1420,7 +1419,6 @@ static void write_index_patch(const struct am_state *state)
 
 	fp = xfopen(am_path(state, "patch"), "w");
 	repo_init_revisions(the_repository, &rev_info, NULL);
-	rev_info.diff = 1;
 	rev_info.disable_stdin = 1;
 	rev_info.no_commit_id = 1;
 	rev_info.diffopt.output_format = DIFF_FORMAT_PATCH;

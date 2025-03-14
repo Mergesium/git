@@ -22,6 +22,22 @@ void chdir_notify_register(const char *name,
 	list_add_tail(&e->list, &chdir_notify_entries);
 }
 
+void chdir_notify_unregister(chdir_notify_callback cb,
+			   void *data)
+{
+	struct list_head *pos;
+	list_for_each(pos, &chdir_notify_entries) {
+		struct chdir_notify_entry *e =
+			list_entry(pos, struct chdir_notify_entry, list);
+		if (e->cb == cb && e->data == data) {
+			list_del(pos);
+			free(e);
+			return;
+		}
+	}
+}
+
+
 static void reparent_cb(const char *name,
 			const char *old_cwd,
 			const char *new_cwd,
@@ -46,6 +62,10 @@ static void reparent_cb(const char *name,
 void chdir_notify_reparent(const char *name, char **path)
 {
 	chdir_notify_register(name, reparent_cb, path);
+}
+void chdir_notify_reparent_unregister(char **path)
+{
+	chdir_notify_unregister(reparent_cb, path);
 }
 
 int chdir_notify(const char *new_cwd)

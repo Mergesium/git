@@ -42,6 +42,10 @@ int main(int argc, const char **argv)
 
 	git_setup_gettext();
 
+	/*
+	 * needed so read_early_config() knows where to look for local config
+	 * to setup the pager
+	 */
 	initialize_the_repository();
 
 	attr_start();
@@ -54,6 +58,8 @@ int main(int argc, const char **argv)
 		tmp_original_cwd = strbuf_detach(&tmp, NULL);
 
 	result = cmd_main(argc, argv);
+
+	repo_clear(the_repository);
 
 	/*
 	 * We define exit() to call trace2_cmd_exit_fl() in

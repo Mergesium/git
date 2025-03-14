@@ -149,6 +149,12 @@ static GIT_PATH_FUNC(rebase_path_squash_onto, "rebase-merge/squash-onto")
 static GIT_PATH_FUNC(rebase_path_refs_to_delete, "rebase-merge/refs-to-delete")
 
 /*
+ * The path of the file indicating the current pick or merge is a duplicate
+ * of another already in HEAD. It's a 0-length flag file.
+ */
+static GIT_PATH_FUNC(rebase_path_dupe, "rebase-merge/dupe")
+
+/*
  * The following files are written by git-rebase just after parsing the
  * command-line.
  */
@@ -608,7 +614,7 @@ void append_conflicts_hint(struct index_state *istate,
 	strbuf_commented_addf(msgbuf, "Conflicts:\n");
 	for (i = 0; i < istate->cache_nr;) {
 		const struct cache_entry *ce = istate->cache[i++];
-		if (ce_stage(ce)) {
+		if (ce_stage(ce) || ce->ce_flags & CE_CONFLICTED) {
 			strbuf_commented_addf(msgbuf, "\t%s\n", ce->name);
 			while (i < istate->cache_nr &&
 			       !strcmp(ce->name, istate->cache[i]->name))
@@ -1703,6 +1709,7 @@ static struct {
 	{ 'x', "exec" },
 	{ 'b', "break" },
 	{ 'l', "label" },
+	{ 'u', "update-ref" },
 	{ 't', "reset" },
 	{ 'm', "merge" },
 	{ 0,   "noop" },
@@ -2387,9 +2394,19 @@ static int read_and_refresh_cache(struct repository *r,
 	return 0;
 }
 
+static void todo_item_release(struct todo_item *item)
+{
+	strbuf_release(&item->branchname);
+}
+
 void todo_list_release(struct todo_list *todo_list)
 {
+	struct todo_item *item;
+	int i, max = todo_list->nr;
+
 	strbuf_release(&todo_list->buf);
+	for(item = todo_list->items, i = 0; i < max; i++, item++)
+		todo_item_release(item);
 	FREE_AND_NULL(todo_list->items);
 	todo_list->nr = todo_list->alloc = 0;
 }
@@ -2473,6 +2490,11 @@ static int parse_insn_line(struct repository *r, struct todo_item *item,
 		return 0;
 	}
 
+	if (item->command == TODO_UPDATEREF) {
+		item->commit = NULL;
+		strbuf_init(&item->branchname, 31);
+	}
+
 	if (item->command == TODO_FIXUP) {
 		if (skip_prefix(bol, "-C", &bol) &&
 		   (*bol == ' ' || *bol == '\t')) {
@@ -2503,11 +2525,15 @@ static int parse_insn_line(struct repository *r, struct todo_item *item,
 	end_of_object_name = (char *) bol + strcspn(bol, " \t\n");
 	saved = *end_of_object_name;
 	*end_of_object_name = '\0';
-	status = get_oid(bol, &commit_oid);
+
+	status = get_oid_committish(bol, &commit_oid);
 	if (status < 0)
 		error(_("could not parse '%s'"), bol); /* return later */
 	*end_of_object_name = saved;
 
+	if (item->command == TODO_UPDATEREF) {
+		strbuf_add(&item->branchname, bol, end_of_object_name - bol);
+	}
 	bol = end_of_object_name + strspn(end_of_object_name, " \t");
 	item->arg_offset = bol - buf;
 	item->arg_len = (int)(eol - bol);
@@ -2515,8 +2541,12 @@ static int parse_insn_line(struct repository *r, struct todo_item *item,
 	if (status < 0)
 		return status;
 
-	item->commit = lookup_commit_reference(r, &commit_oid);
-	return item->commit ? 0 : -1;
+	if (item->command == TODO_UPDATEREF) {
+		return 0;
+	} else {
+		item->commit = lookup_commit_reference(r, &commit_oid);
+		return item->commit ? 0 : -1;
+	}
 }
 
 int sequencer_get_last_command(struct repository *r, enum replay_action *action)
@@ -2565,6 +2595,7 @@ int todo_list_parse_insn_buffer(struct repository *r, char *buf,
 
 		item = append_new_todo(todo_list);
 		item->offset_in_buf = p - todo_list->buf.buf;
+		strbuf_init(&item->branchname, 0);
 		if (parse_insn_line(r, item, buf, p, eol)) {
 			res = error(_("invalid line %d: %.*s"),
 				i, (int)(eol - p), p);
@@ -3027,6 +3058,7 @@ static int walk_revs_populate_todo(struct todo_list *todo_list,
 		item->arg_offset = 0;
 		item->arg_len = 0;
 		item->offset_in_buf = todo_list->buf.len;
+		strbuf_init(&item->branchname, 0);
 		subject_len = find_commit_subject(commit_buffer, &subject);
 		strbuf_addf(&todo_list->buf, "%s %s %.*s\n", command_string,
 			short_commit_name(commit), subject_len, subject);
@@ -3400,7 +3432,6 @@ static int make_patch(struct repository *r,
 	memset(&log_tree_opt, 0, sizeof(log_tree_opt));
 	repo_init_revisions(r, &log_tree_opt, NULL);
 	log_tree_opt.abbrev = 0;
-	log_tree_opt.diff = 1;
 	log_tree_opt.diffopt.output_format = DIFF_FORMAT_PATCH;
 	log_tree_opt.disable_stdin = 1;
 	log_tree_opt.no_commit_id = 1;
@@ -3600,6 +3631,51 @@ static int do_label(struct repository *r, const char *name, int len)
 		error(_("could not read HEAD"));
 		ret = -1;
 	} else if (ref_transaction_update(transaction, ref_name.buf, &head_oid,
+					  NULL, 0, msg.buf, &err) < 0 ||
+		   ref_transaction_commit(transaction, &err)) {
+		error("%s", err.buf);
+		ret = -1;
+	}
+	ref_transaction_free(transaction);
+	strbuf_release(&err);
+	strbuf_release(&msg);
+
+	if (!ret)
+		ret = safe_append(rebase_path_refs_to_delete(),
+				  "%s\n", ref_name.buf);
+	strbuf_release(&ref_name);
+
+	return ret;
+}
+
+static int do_updateref(struct repository *r,
+	const struct strbuf *branchname,
+	const char *name, int len)
+{
+	struct ref_store *refs = get_main_ref_store(r);
+	struct ref_transaction *transaction;
+	struct strbuf ref_name = STRBUF_INIT, err = STRBUF_INIT;
+	struct strbuf msg = STRBUF_INIT;
+	int ret = 0;
+	struct object_id head_oid;
+
+	if (!is_branch(branchname->buf))
+		return error(_("not a branch name: '%s'"), branchname->buf);
+
+	if (len == 1 && *name == '#')
+		return error(_("illegal label name: '%.*s'"), len, name);
+
+	strbuf_addf(&ref_name, "refs/rewritten/%.*s", len, name);
+	strbuf_addf(&msg, "rebase (update-ref) '%.*s'", len, name);
+
+	transaction = ref_store_transaction_begin(refs, &err);
+	if (!transaction) {
+		error("%s", err.buf);
+		ret = -1;
+	} else if (get_oid(ref_name.buf, &head_oid)) {
+		error(_("could not read %s"), ref_name.buf);
+		ret = -1;
+	} else if (ref_transaction_update(transaction, branchname->buf, &head_oid,
 					  NULL, 0, msg.buf, &err) < 0 ||
 		   ref_transaction_commit(transaction, &err)) {
 		error("%s", err.buf);
@@ -4036,6 +4112,9 @@ static int do_merge(struct repository *r,
 		r->index = swap_index;
 	}
 
+	if (ret) {
+		write_file(rebase_path_dupe(), "%s", "");
+	}
 	rollback_lock_file(&lock);
 	if (ret)
 		repo_rerere(r, opts->allow_rerere_auto);
@@ -4336,6 +4415,7 @@ static int pick_commits(struct repository *r,
 			unlink(rebase_path_author_script());
 			unlink(rebase_path_stopped_sha());
 			unlink(rebase_path_amend());
+			unlink(rebase_path_dupe());
 			unlink(git_path_merge_head(r));
 			unlink(git_path_auto_merge(r));
 			delete_ref(NULL, "REBASE_HEAD", NULL, REF_NO_DEREF);
@@ -4426,6 +4506,9 @@ static int pick_commits(struct repository *r,
 			check_todo = 1;
 		} else if (item->command == TODO_LABEL) {
 			if ((res = do_label(r, arg, item->arg_len)))
+				reschedule = 1;
+		} else if (item->command == TODO_UPDATEREF) {
+			if ((res = do_updateref(r, &item->branchname, arg, item->arg_len)))
 				reschedule = 1;
 		} else if (item->command == TODO_RESET) {
 			if ((res = do_reset(r, arg, item->arg_len, opts)))
@@ -4740,6 +4823,7 @@ static int commit_staged_changes(struct repository *r,
 			   opts, flags))
 		return error(_("could not commit staged changes."));
 	unlink(rebase_path_amend());
+	unlink(rebase_path_dupe());
 	unlink(git_path_merge_head(r));
 	unlink(git_path_auto_merge(r));
 	if (final_fixup) {
@@ -5108,16 +5192,83 @@ static const char *label_oid(struct object_id *oid, const char *label,
 	return string_entry->string;
 }
 
+static void reset_branches(
+	struct repository *r,
+	const char *cmd_label,
+	const char *cmd_updateref,
+	struct strbuf *out,
+	struct strbuf *resets,
+	struct commit *commit,
+	struct label_state *state,
+	const char *rewritten)
+{
+	const struct name_decoration *decoration;
+
+	for (struct repository *deco_store = r;
+		deco_store;
+		deco_store = deco_store->name_decoration.next) {
+
+		decoration = deco_store == r ?
+			lookup_decoration(&deco_store->name_decoration, &commit->object) :
+			repo_lookup_name_decoration(deco_store, &commit->object);
+
+		for (;decoration; decoration = decoration->next) {
+			if (!resets->len)
+				strbuf_addf(resets, "\n# Branch updates:\n");
+
+			if (!rewritten) {
+				rewritten = label_oid(&commit->object.oid,
+					prettify_refname(decoration->name), state);
+				strbuf_addf(out, "%s %s\n", cmd_label, rewritten);
+			}
+			strbuf_addf(resets, "%s %s %s\n",
+				cmd_updateref,
+				decoration->name,
+				// prettify_refname(decoration->name),
+				rewritten);
+		}
+	}
+}
+
+#if 0
+void label_and_reset(
+	struct repository *repo,
+	//struct todo_item *todo_item,
+	struct strbuf *out,
+	struct strbuf *resets,
+	struct oidmap *commit2todo,
+	struct label_state *state,
+	struct commit *commit,
+	const char *cmd_updateref,
+	const char *cmd_label
+	)
+{
+	struct string_entry *entry = oidmap_get(commit2todo, &commit->object.oid);
+	/* only show if not already upstream */
+	if (entry)
+		strbuf_addf(out, "%s\n", entry->string);
+	entry = oidmap_get(&state->commit2label, &commit->object.oid);
+	if (entry) {
+		strbuf_addf(out, "%s %s\n",
+				cmd_label, entry->string);
+		reset_branches(repo, cmd_updateref,
+			&resets, commit, state, entry->string);
+	}
+}
+#endif
+
 static int make_script_with_merges(struct pretty_print_context *pp,
 				   struct rev_info *revs, struct strbuf *out,
+				   const struct commit *head,
 				   unsigned flags)
 {
 	int keep_empty = flags & TODO_LIST_KEEP_EMPTY;
-	int rebase_cousins = flags & TODO_LIST_REBASE_COUSINS;
 	int root_with_onto = flags & TODO_LIST_ROOT_WITH_ONTO;
+	int dont_reset_branches = flags & TODO_LIST_DONT_RESET_BRANCHES;
 	int skipped_commit = 0;
 	struct strbuf buf = STRBUF_INIT, oneline = STRBUF_INIT;
 	struct strbuf label = STRBUF_INIT;
+	struct strbuf resets = STRBUF_INIT;
 	struct commit_list *commits = NULL, **tail = &commits, *iter;
 	struct commit_list *tips = NULL, **tips_tail = &tips;
 	struct commit *commit;
@@ -5126,10 +5277,13 @@ static int make_script_with_merges(struct pretty_print_context *pp,
 	struct oidset interesting = OIDSET_INIT, child_seen = OIDSET_INIT,
 		shown = OIDSET_INIT;
 	struct label_state state = { OIDMAP_INIT, { NULL }, STRBUF_INIT };
+	// const char *headref = resolve_ref_unsafe(refs, "HEAD", 0, NULL, NULL);
+
 
 	int abbr = flags & TODO_LIST_ABBREVIATE_CMDS;
 	const char *cmd_pick = abbr ? "p" : "pick",
 		*cmd_label = abbr ? "l" : "label",
+		*cmd_updateref = abbr ? "u" : "update-ref",
 		*cmd_reset = abbr ? "t" : "reset",
 		*cmd_merge = abbr ? "m" : "merge";
 
@@ -5189,6 +5343,10 @@ static int make_script_with_merges(struct pretty_print_context *pp,
 			if (is_empty)
 				strbuf_addf(&buf, " %c empty",
 					    comment_line_char);
+
+//				label_and_reset(revs->repo, &buf, &resets,
+//					&commit2todo, &state, commit,
+//					cmd_updateref, cmd_label);
 
 			FLEX_ALLOC_STR(entry, string, buf.buf);
 			oidcpy(&entry->entry.oid, &commit->object.oid);
@@ -5294,7 +5452,7 @@ static int make_script_with_merges(struct pretty_print_context *pp,
 
 		if (!commit)
 			strbuf_addf(out, "%s %s\n", cmd_reset,
-				    rebase_cousins || root_with_onto ?
+				    root_with_onto ?
 				    "onto" : "[new root]");
 		else {
 			const char *to = NULL;
@@ -5303,9 +5461,6 @@ static int make_script_with_merges(struct pretty_print_context *pp,
 					   &commit->object.oid);
 			if (entry)
 				to = entry->string;
-			else if (!rebase_cousins)
-				to = label_oid(&commit->object.oid, NULL,
-					       &state);
 
 			if (!to || !strcmp(to, "onto"))
 				strbuf_addf(out, "%s onto\n", cmd_reset);
@@ -5324,19 +5479,30 @@ static int make_script_with_merges(struct pretty_print_context *pp,
 			if (entry)
 				strbuf_addf(out, "%s\n", entry->string);
 			entry = oidmap_get(&state.commit2label, oid);
-			if (entry)
+			if (entry) {
 				strbuf_addf(out, "%s %s\n",
 					    cmd_label, entry->string);
+			}
+			/* Do not update ref of the head ref. The builtin will do that
+			 * at the end of the rebase.
+			 */
+			if (!dont_reset_branches && head != iter2->item)
+				reset_branches(revs->repo,
+					cmd_label, cmd_updateref,
+					out, &resets, iter2->item, &state, entry ? entry->string : NULL);
 			oidset_insert(&shown, oid);
 		}
 
 		free_commit_list(list);
 	}
 
+	strbuf_addbuf(out, &resets);
+
 	free_commit_list(commits);
 	free_commit_list(tips);
 
 	strbuf_release(&label);
+	strbuf_release(&resets);
 	strbuf_release(&oneline);
 	strbuf_release(&buf);
 
@@ -5349,7 +5515,9 @@ static int make_script_with_merges(struct pretty_print_context *pp,
 }
 
 int sequencer_make_script(struct repository *r, struct strbuf *out, int argc,
-			  const char **argv, unsigned flags)
+			  const char **argv,
+			  const struct commit *head,
+			  unsigned flags)
 {
 	char *format = NULL;
 	struct pretty_print_context pp = {0};
@@ -5357,13 +5525,13 @@ int sequencer_make_script(struct repository *r, struct strbuf *out, int argc,
 	struct commit *commit;
 	int keep_empty = flags & TODO_LIST_KEEP_EMPTY;
 	const char *insn = flags & TODO_LIST_ABBREVIATE_CMDS ? "p" : "pick";
-	int rebase_merges = flags & TODO_LIST_REBASE_MERGES;
+	int remove_merges = flags & TODO_LIST_REMOVE_MERGES;
 	int reapply_cherry_picks = flags & TODO_LIST_REAPPLY_CHERRY_PICKS;
 	int skipped_commit = 0;
 
 	repo_init_revisions(r, &revs, NULL);
 	revs.verbose_header = 1;
-	if (!rebase_merges)
+	if (remove_merges)
 		revs.max_parents = 1;
 	revs.cherry_mark = !reapply_cherry_picks;
 	revs.limited = 1;
@@ -5371,6 +5539,7 @@ int sequencer_make_script(struct repository *r, struct strbuf *out, int argc,
 	revs.right_only = 1;
 	revs.sort_order = REV_SORT_IN_GRAPH_ORDER;
 	revs.topo_order = 1;
+	revs.first_parent_only = 0;
 
 	revs.pretty_given = 1;
 	git_config_get_string("rebase.instructionFormat", &format);
@@ -5389,8 +5558,8 @@ int sequencer_make_script(struct repository *r, struct strbuf *out, int argc,
 	if (prepare_revision_walk(&revs) < 0)
 		return error(_("make_script: error preparing revisions"));
 
-	if (rebase_merges)
-		return make_script_with_merges(&pp, &revs, out, flags);
+	if (!remove_merges)
+		return make_script_with_merges(&pp, &revs, out, head, flags);
 
 	while ((commit = get_revision(&revs))) {
 		int is_empty = is_original_commit_empty(commit);
@@ -5514,6 +5683,11 @@ static void todo_list_to_strbuf(struct repository *r, struct todo_list *todo_lis
 		else
 			strbuf_addstr(buf, command_to_string(item->command));
 
+		if (item->command == TODO_UPDATEREF) {
+			strbuf_addch(buf, ' ');
+			strbuf_addbuf(buf, &item->branchname);
+		}
+
 		/* add commit id */
 		if (item->commit) {
 			const char *oid = flags & TODO_LIST_SHORTEN_IDS ?
@@ -5632,6 +5806,7 @@ int complete_action(struct repository *r, struct replay_opts *opts, unsigned fla
 		struct todo_item *item = append_new_todo(todo_list);
 		item->command = TODO_NOOP;
 		item->commit = NULL;
+		strbuf_init(&item->branchname, 0);
 		item->arg_len = item->arg_offset = item->flags = item->offset_in_buf = 0;
 	}
 
@@ -5907,7 +6082,16 @@ int sequencer_determine_whence(struct repository *r, enum commit_whence *whence)
 			*whence = FROM_CHERRY_PICK_SINGLE;
 
 		return 1;
+	} else if (file_exists(git_path_merge_head(r))) {
+		*whence = FROM_REBASE_MERGE;
+		return 1;
 	}
 
+
 	return 0;
+}
+
+int sequencer_is_dupe()
+{
+	return file_exists(rebase_path_dupe());
 }

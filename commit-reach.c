@@ -17,13 +17,14 @@
 
 static const unsigned all_flags = (PARENT1 | PARENT2 | STALE | RESULT);
 
-static int compare_commits_by_gen(const void *_a, const void *_b)
+static int compare_commits_by_gen(const void *_a, const void *_b, void *_r)
 {
 	const struct commit *a = *(const struct commit * const *)_a;
 	const struct commit *b = *(const struct commit * const *)_b;
+	struct repository *r = _r;
 
-	timestamp_t generation_a = commit_graph_generation(a);
-	timestamp_t generation_b = commit_graph_generation(b);
+	timestamp_t generation_a = commit_graph_generation(r, a);
+	timestamp_t generation_b = commit_graph_generation(r, b);
 
 	if (generation_a < generation_b)
 		return -1;
@@ -53,7 +54,9 @@ static struct commit_list *paint_down_to_common(struct repository *r,
 						struct commit **twos,
 						timestamp_t min_generation)
 {
-	struct prio_queue queue = { compare_commits_by_gen_then_commit_date };
+	struct prio_queue queue = { 
+			.compare = compare_commits_by_gen_then_commit_date,
+			.cb_data = r, };
 	struct commit_list *result = NULL;
 	int i;
 	timestamp_t last_gen = GENERATION_NUMBER_INFINITY;
@@ -77,7 +80,7 @@ static struct commit_list *paint_down_to_common(struct repository *r,
 		struct commit *commit = prio_queue_get(&queue);
 		struct commit_list *parents;
 		int flags;
-		timestamp_t generation = commit_graph_generation(commit);
+		timestamp_t generation = commit_graph_generation(r, commit);
 
 		if (min_generation && generation > last_gen)
 			BUG("bad generation skip %"PRItime" > %"PRItime" at %s",
@@ -191,7 +194,7 @@ static int remove_redundant_no_gen(struct repository *r,
 		repo_parse_commit(r, array[i]);
 	for (i = 0; i < cnt; i++) {
 		struct commit_list *common;
-		timestamp_t min_generation = commit_graph_generation(array[i]);
+		timestamp_t min_generation = commit_graph_generation(r, array[i]);
 
 		if (redundant[i])
 			continue;
@@ -202,7 +205,7 @@ static int remove_redundant_no_gen(struct repository *r,
 			filled_index[filled] = j;
 			work[filled++] = array[j];
 
-			curr_generation = commit_graph_generation(array[j]);
+			curr_generation = commit_graph_generation(r, array[j]);
 			if (curr_generation < min_generation)
 				min_generation = curr_generation;
 		}
@@ -247,8 +250,8 @@ static int remove_redundant_with_gen(struct repository *r,
 	 */
 	ALLOC_ARRAY(sorted, cnt);
 	COPY_ARRAY(sorted, array, cnt);
-	QSORT(sorted, cnt, compare_commits_by_gen);
-	min_generation = commit_graph_generation(sorted[0]);
+	QSORT_R(sorted, cnt, compare_commits_by_gen, r);
+	min_generation = commit_graph_generation(r, sorted[0]);
 
 	ALLOC_ARRAY(walk_start, walk_start_alloc);
 
@@ -271,7 +274,7 @@ static int remove_redundant_with_gen(struct repository *r,
 		}
 	}
 
-	QSORT(walk_start, walk_start_nr, compare_commits_by_gen);
+	QSORT_R(walk_start, walk_start_nr, compare_commits_by_gen, r);
 
 	/* remove STALE bit for now to allow walking through parents */
 	for (i = 0; i < walk_start_nr; i++)
@@ -304,11 +307,11 @@ static int remove_redundant_with_gen(struct repository *r,
 					while (min_gen_pos < cnt - 1 &&
 					       (sorted[min_gen_pos]->object.flags & STALE))
 						min_gen_pos++;
-					min_generation = commit_graph_generation(sorted[min_gen_pos]);
+					min_generation = commit_graph_generation(r, sorted[min_gen_pos]);
 				}
 			}
 
-			if (commit_graph_generation(c) < min_generation) {
+			if (commit_graph_generation(r, c) < min_generation) {
 				pop_commit(&stack);
 				continue;
 			}
@@ -365,7 +368,7 @@ static int remove_redundant(struct repository *r, struct commit **array, int cnt
 		 * number, then the _with_gen algorithm is preferred.
 		 */
 		for (i = 0; i < cnt; i++) {
-			if (commit_graph_generation(array[i]) < GENERATION_NUMBER_INFINITY)
+			if (commit_graph_generation(r, array[i]) < GENERATION_NUMBER_INFINITY)
 				return remove_redundant_with_gen(r, array, cnt);
 		}
 	}
@@ -452,7 +455,7 @@ int repo_is_descendant_of(struct repository *r,
 		struct commit_list *from_list = NULL;
 		int result;
 		commit_list_insert(commit, &from_list);
-		result = can_all_from_reach(from_list, with_commit, 0);
+		result = can_all_from_reach(r, from_list, with_commit, 0);
 		free_commit_list(from_list);
 		return result;
 	} else {
@@ -483,13 +486,14 @@ int repo_in_merge_bases_many(struct repository *r, struct commit *commit,
 	for (i = 0; i < nr_reference; i++) {
 		if (repo_parse_commit(r, reference[i]))
 			return ret;
-
-		generation = commit_graph_generation(reference[i]);
+		assert(r == the_repository);
+		assert(r->commit_graph_data_slab.slab_size);
+		generation = commit_graph_generation(r, reference[i]);
 		if (generation > max_generation)
 			max_generation = generation;
 	}
 
-	generation = commit_graph_generation(commit);
+	generation = commit_graph_generation(r, commit);
 	if (generation > max_generation)
 		return ret;
 
@@ -622,7 +626,8 @@ static int in_commit_list(const struct commit_list *want, struct commit *c)
  * Test whether the candidate is contained in the list.
  * Do not recurse to find out, though, but return -1 if inconclusive.
  */
-static enum contains_result contains_test(struct commit *candidate,
+static enum contains_result contains_test(struct repository *r,
+					  struct commit *candidate,
 					  const struct commit_list *want,
 					  struct contains_cache *cache,
 					  timestamp_t cutoff)
@@ -642,7 +647,7 @@ static enum contains_result contains_test(struct commit *candidate,
 	/* Otherwise, we don't know; prepare to recurse */
 	parse_commit_or_die(candidate);
 
-	if (commit_graph_generation(candidate) < cutoff)
+	if (commit_graph_generation(r, candidate) < cutoff)
 		return CONTAINS_NO;
 
 	return CONTAINS_UNKNOWN;
@@ -668,12 +673,12 @@ static enum contains_result contains_tag_algo(struct commit *candidate,
 		timestamp_t generation;
 		struct commit *c = p->item;
 		load_commit_graph_info(the_repository, c);
-		generation = commit_graph_generation(c);
+		generation = commit_graph_generation(the_repository, c);
 		if (generation < cutoff)
 			cutoff = generation;
 	}
 
-	result = contains_test(candidate, want, cache, cutoff);
+	result = contains_test(the_repository, candidate, want, cache, cutoff);
 	if (result != CONTAINS_UNKNOWN)
 		return result;
 
@@ -691,7 +696,7 @@ static enum contains_result contains_tag_algo(struct commit *candidate,
 		 * If we just popped the stack, parents->item has been marked,
 		 * therefore contains_test will return a meaningful yes/no.
 		 */
-		else switch (contains_test(parents->item, want, cache, cutoff)) {
+		else switch (contains_test(the_repository, parents->item, want, cache, cutoff)) {
 		case CONTAINS_YES:
 			*contains_cache_at(cache, commit) = CONTAINS_YES;
 			contains_stack.nr--;
@@ -705,7 +710,7 @@ static enum contains_result contains_tag_algo(struct commit *candidate,
 		}
 	}
 	free(contains_stack.contains_stack);
-	return contains_test(candidate, want, cache, cutoff);
+	return contains_test(the_repository, candidate, want, cache, cutoff);
 }
 
 int commit_contains(struct ref_filter *filter, struct commit *commit,
@@ -716,7 +721,8 @@ int commit_contains(struct ref_filter *filter, struct commit *commit,
 	return repo_is_descendant_of(the_repository, commit, list);
 }
 
-int can_all_from_reach_with_flag(struct object_array *from,
+int can_all_from_reach_with_flag(struct repository *r,
+				 struct object_array *from,
 				 unsigned int with_flag,
 				 unsigned int assign_flag,
 				 time_t min_commit_date,
@@ -750,7 +756,7 @@ int can_all_from_reach_with_flag(struct object_array *from,
 
 		list[nr_commits] = (struct commit *)from_one;
 		if (parse_commit(list[nr_commits]) ||
-		    commit_graph_generation(list[nr_commits]) < min_generation) {
+		    commit_graph_generation(r, list[nr_commits]) < min_generation) {
 			result = 0;
 			goto cleanup;
 		}
@@ -758,7 +764,7 @@ int can_all_from_reach_with_flag(struct object_array *from,
 		nr_commits++;
 	}
 
-	QSORT(list, nr_commits, compare_commits_by_gen);
+	QSORT_R(list, nr_commits, compare_commits_by_gen, r);
 
 	for (i = 0; i < nr_commits; i++) {
 		/* DFS from list[i] */
@@ -786,7 +792,7 @@ int can_all_from_reach_with_flag(struct object_array *from,
 
 					if (parse_commit(parent->item) ||
 					    parent->item->date < min_commit_date ||
-					    commit_graph_generation(parent->item) < min_generation)
+					    commit_graph_generation(r, parent->item) < min_generation)
 						continue;
 
 					commit_list_insert(parent->item, &stack);
@@ -814,7 +820,8 @@ cleanup:
 	return result;
 }
 
-int can_all_from_reach(struct commit_list *from, struct commit_list *to,
+int can_all_from_reach(struct repository *r,
+			   struct commit_list *from, struct commit_list *to,
 		       int cutoff_by_min_date)
 {
 	struct object_array from_objs = OBJECT_ARRAY_INIT;
@@ -831,7 +838,7 @@ int can_all_from_reach(struct commit_list *from, struct commit_list *to,
 			if (from_iter->item->date < min_commit_date)
 				min_commit_date = from_iter->item->date;
 
-			generation = commit_graph_generation(from_iter->item);
+			generation = commit_graph_generation(r, from_iter->item);
 			if (generation < min_generation)
 				min_generation = generation;
 		}
@@ -845,7 +852,7 @@ int can_all_from_reach(struct commit_list *from, struct commit_list *to,
 			if (to_iter->item->date < min_commit_date)
 				min_commit_date = to_iter->item->date;
 
-			generation = commit_graph_generation(to_iter->item);
+			generation = commit_graph_generation(r, to_iter->item);
 			if (generation < min_generation)
 				min_generation = generation;
 		}
@@ -855,7 +862,7 @@ int can_all_from_reach(struct commit_list *from, struct commit_list *to,
 		to_iter = to_iter->next;
 	}
 
-	result = can_all_from_reach_with_flag(&from_objs, PARENT2, PARENT1,
+	result = can_all_from_reach_with_flag(r, &from_objs, PARENT2, PARENT1,
 					      min_commit_date, min_generation);
 
 	while (from) {
@@ -872,7 +879,8 @@ int can_all_from_reach(struct commit_list *from, struct commit_list *to,
 	return result;
 }
 
-struct commit_list *get_reachable_subset(struct commit **from, int nr_from,
+struct commit_list *get_reachable_subset(struct repository *r,
+					 struct commit **from, int nr_from,
 					 struct commit **to, int nr_to,
 					 unsigned int reachable_flag)
 {
@@ -884,14 +892,16 @@ struct commit_list *get_reachable_subset(struct commit **from, int nr_from,
 	timestamp_t min_generation = GENERATION_NUMBER_INFINITY;
 	int num_to_find = 0;
 
-	struct prio_queue queue = { compare_commits_by_gen_then_commit_date };
+	struct prio_queue queue = {
+		.compare = compare_commits_by_gen_then_commit_date,
+		.cb_data = r, };
 
 	for (item = to; item < to_last; item++) {
 		timestamp_t generation;
 		struct commit *c = *item;
 
 		parse_commit(c);
-		generation = commit_graph_generation(c);
+		generation = commit_graph_generation(r, c);
 		if (generation < min_generation)
 			min_generation = generation;
 
@@ -926,7 +936,7 @@ struct commit_list *get_reachable_subset(struct commit **from, int nr_from,
 
 			parse_commit(p);
 
-			if (commit_graph_generation(p) < min_generation)
+			if (commit_graph_generation(r, p) < min_generation)
 				continue;
 
 			if (p->object.flags & PARENT2)

@@ -52,6 +52,8 @@ void append_todo_help(int command_count,
 "b, break = stop here (continue rebase later with 'git rebase --continue')\n"
 "d, drop <commit> = remove commit\n"
 "l, label <label> = label current HEAD with a name\n"
+"u, update-ref <branch> <label> = reset the named branch to the rewritten\n"
+"                   commit at the label\n"
 "t, reset <label> = reset HEAD to a label\n"
 "m, merge [-C <commit> | -c <commit>] <label> [# <oneline>]\n"
 ".       create a merge commit using the original merge commit's\n"

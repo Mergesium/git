@@ -4181,6 +4181,7 @@ int cmd_pack_objects(int argc, const char **argv, const char *prefix)
 		struct rev_info revs;
 
 		repo_init_revisions(the_repository, &revs, NULL);
+		revs.first_parent_only = 0;
 		get_object_list(&revs, rp.nr, rp.v);
 	}
 	cleanup_preferred_base();
