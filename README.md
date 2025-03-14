@@ -9,6 +9,25 @@ I cannot live without.
 The usual git documentation mostly applies, and is found in the usual places.
 The description below highlights *only* the Mergesium improvements.
 
+## Unmerged stash
+
+Stashing incomplete merges (with unresolved conflicts) is possible,
+and, if given a refererence, the stash can be pushed to a remote repo
+just as any regular commit.
+
+Popping an incomplete merge puts the index and worktree in the same state
+as when they were stashed.
+
+Other than the obvious benefit that big, hairy merges can be stashed and
+continued later, the other benefit is that a conflicting state can be shared
+with team members, and their assistance requested. Often the expert who
+understands the conflict best is not the person attempting the merge.
+The ability to request the expert's help can be priceless in such cases.
+
+This feature requires `index-v5`
+
+Maintained in the [`stash-v5`](./tree/stash-v5) branch.
+
 ## Index version 5
 
 A new index format is designed which is able to store conflicting merges
