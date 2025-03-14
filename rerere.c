@@ -606,28 +606,30 @@ int rerere_remaining(struct repository *r, struct string_list *merge_rr)
  * got in the "cur".
  */
 static int try_merge(struct index_state *istate,
-		     const struct rerere_id *id, const char *path,
-		     mmfile_t *cur, mmbuffer_t *result)
+		     const struct rerere_id *id,
+		     mmfile_t *cur, ll_result_t *result)
 {
 	enum ll_merge_result ret;
 	mmfile_t base = {NULL, 0}, other = {NULL, 0};
 
 	if (read_mmfile(&base, rerere_path(id, "preimage")) ||
 	    read_mmfile(&other, rerere_path(id, "postimage"))) {
-		ret = LL_MERGE_CONFLICT;
+		ret = LL_MERGE_CONFLICTS_UNRESOLVED;
 	} else {
 		/*
 		 * A three-way merge. Note that this honors user-customizable
 		 * low-level merge driver settings.
 		 */
-		ret = ll_merge(result, path, &base, NULL, cur, "", &other, "",
-			       istate, NULL);
+		struct ll_merge_options featureless_llo =
+				{ .labels = { NULL, "", "", }, };
+		ret = ll_merge(result, &base, cur, &other,
+			       istate, &featureless_llo);
 	}
 
 	free(base.ptr);
 	free(other.ptr);
 
-	return ret;
+	return ll_result_tristate(ret) == 1 ? 0 : 1;
 }
 
 /*
@@ -645,7 +647,7 @@ static int merge(struct index_state *istate, const struct rerere_id *id, const c
 	FILE *f;
 	int ret;
 	mmfile_t cur = {NULL, 0};
-	mmbuffer_t result = {NULL, 0};
+	ll_result_t result = {.path = path,};
 
 	/*
 	 * Normalize the conflicts in path and write it out to
@@ -657,7 +659,7 @@ static int merge(struct index_state *istate, const struct rerere_id *id, const c
 		goto out;
 	}
 
-	ret = try_merge(istate, id, path, &cur, &result);
+	ret = try_merge(istate, id, &cur, &result);
 	if (ret)
 		goto out;
 
@@ -673,14 +675,14 @@ static int merge(struct index_state *istate, const struct rerere_id *id, const c
 	f = fopen(path, "w");
 	if (!f)
 		return error_errno(_("could not open '%s'"), path);
-	if (fwrite(result.ptr, result.size, 1, f) != 1)
+	if (fwrite(result.content.ptr, result.content.size, 1, f) != 1)
 		error_errno(_("could not write '%s'"), path);
 	if (fclose(f))
 		return error_errno(_("writing '%s' failed"), path);
 
 out:
 	free(cur.ptr);
-	free(result.ptr);
+	free(result.content.ptr);
 
 	return ret;
 }
@@ -941,7 +943,7 @@ static int handle_cache(struct index_state *istate,
 			const char *path, unsigned char *hash, const char *output)
 {
 	mmfile_t mmfile[3] = {{NULL}};
-	mmbuffer_t result = {NULL, 0};
+	ll_result_t result = {.path = path,};
 	const struct cache_entry *ce;
 	int pos, len, i, has_conflicts;
 	struct rerere_io_mem io;
@@ -978,9 +980,9 @@ static int handle_cache(struct index_state *istate,
 	 * NEEDSWORK: handle conflicts from merges with
 	 * merge.renormalize set, too?
 	 */
-	ll_merge(&result, path, &mmfile[0], NULL,
-		 &mmfile[1], "ours",
-		 &mmfile[2], "theirs",
+	ll_merge(&result, &mmfile[0],
+		 &mmfile[1],
+		 &mmfile[2],
 		 istate, NULL);
 	for (i = 0; i < ARRAY_SIZE(mmfile); i++)
 		free(mmfile[i].ptr);
@@ -992,7 +994,7 @@ static int handle_cache(struct index_state *istate,
 	else
 		io.io.output = NULL;
 	strbuf_init(&io.input, 0);
-	strbuf_attach(&io.input, result.ptr, result.size, result.size);
+	strbuf_attach(&io.input, result.content.ptr, result.content.size, result.content.size);
 
 	/*
 	 * Grab the conflict ID and optionally write the original
@@ -1030,7 +1032,7 @@ static int rerere_forget_one_path(struct index_state *istate,
 	     id->variant < id->collection->status_nr;
 	     id->variant++) {
 		mmfile_t cur = { NULL, 0 };
-		mmbuffer_t result = {NULL, 0};
+		ll_result_t result = { .path = path, };
 		int cleanly_resolved;
 
 		if (!has_rerere_resolution(id))
@@ -1042,8 +1044,8 @@ static int rerere_forget_one_path(struct index_state *istate,
 			error(_("failed to update conflicted state in '%s'"), path);
 			goto fail_exit;
 		}
-		cleanly_resolved = !try_merge(istate, id, path, &cur, &result);
-		free(result.ptr);
+		cleanly_resolved = !try_merge(istate, id, &cur, &result);
+		free(result.content.ptr);
 		free(cur.ptr);
 		if (cleanly_resolved)
 			break;

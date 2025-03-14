@@ -21,6 +21,7 @@
  */
 
 #include "xinclude.h"
+#include "gettext.h"
 
 typedef struct s_xdmerge {
 	struct s_xdmerge *next;
@@ -74,6 +75,7 @@ static int xdl_append_merge(xdmerge_t **merge, int mode,
 		if (*merge)
 			(*merge)->next = m;
 		*merge = m;
+		return 1;
 	}
 	return 0;
 }
@@ -500,21 +502,17 @@ static int xdl_simplify_non_conflicts(xdfenv_t *xe1, xdmerge_t *m,
  * level == 3: analyze non-identical changes for minimal conflict set, but
  *             treat hunks not containing any letter or number as conflicting
  *
- * returns < 0 on error, == 0 for no conflicts, else number of conflicts
  */
-static int xdl_do_merge(xdfenv_t *xe1, xdchange_t *xscr1,
-		xdfenv_t *xe2, xdchange_t *xscr2,
-		xmparam_t const *xmp, mmbuffer_t *result)
+static enum xdl_merge_result xdl_do_merge_calc(xmctx_merge_t *ctx)
 {
-	xdmerge_t *changes, *c;
-	xpparam_t const *xpp = &xmp->xpp;
-	const char *const ancestor_name = xmp->ancestor;
-	const char *const name1 = xmp->file1;
-	const char *const name2 = xmp->file2;
+	xdmerge_t *c;
+	xdchange_t *xscr1 = ctx->xscr1;
+	xdchange_t *xscr2 = ctx->xscr2;
+	xpparam_t const *xpp = &ctx->xmp.xpp;
 	int i0, i1, i2, chg0, chg1, chg2;
-	int level = xmp->level;
-	int style = xmp->style;
-	int favor = xmp->favor;
+	int level = ctx->xmp.level;
+	int style = ctx->xmp.style;
+	ctx->num_conflicts = 0;
 
 	/*
 	 * XDL_MERGE_DIFF3 does not attempt to refine conflicts by looking
@@ -540,11 +538,11 @@ static int xdl_do_merge(xdfenv_t *xe1, xdchange_t *xscr1,
 			level = XDL_MERGE_EAGER;
 	}
 
-	c = changes = NULL;
+	c = ctx->changes = NULL;
 
 	while (xscr1 && xscr2) {
-		if (!changes)
-			changes = c;
+		if (!ctx->changes)
+			ctx->changes = c;
 		if (xscr1->i1 + xscr1->chg1 < xscr2->i1) {
 			i0 = xscr1->i1;
 			i1 = xscr1->i2;
@@ -552,10 +550,11 @@ static int xdl_do_merge(xdfenv_t *xe1, xdchange_t *xscr1,
 			chg0 = xscr1->chg1;
 			chg1 = xscr1->chg2;
 			chg2 = xscr1->chg1;
+			++ctx->num_changes[0];
 			if (xdl_append_merge(&c, 1,
-					     i0, chg0, i1, chg1, i2, chg2)) {
-				xdl_cleanup_merge(changes);
-				return -1;
+					     i0, chg0, i1, chg1, i2, chg2)<0) {
+				xdl_cleanup_merge(ctx->changes);
+				return XDL_MERGE_ERROR;
 			}
 			xscr1 = xscr1->next;
 			continue;
@@ -567,10 +566,11 @@ static int xdl_do_merge(xdfenv_t *xe1, xdchange_t *xscr1,
 			chg0 = xscr2->chg1;
 			chg1 = xscr2->chg1;
 			chg2 = xscr2->chg2;
+			++ctx->num_changes[1];
 			if (xdl_append_merge(&c, 2,
-					     i0, chg0, i1, chg1, i2, chg2)) {
-				xdl_cleanup_merge(changes);
-				return -1;
+					     i0, chg0, i1, chg1, i2, chg2)<0) {
+				xdl_cleanup_merge(ctx->changes);
+				return XDL_MERGE_ERROR;
 			}
 			xscr2 = xscr2->next;
 			continue;
@@ -578,9 +578,9 @@ static int xdl_do_merge(xdfenv_t *xe1, xdchange_t *xscr1,
 		if (level == XDL_MERGE_MINIMAL || xscr1->i1 != xscr2->i1 ||
 				xscr1->chg1 != xscr2->chg1 ||
 				xscr1->chg2 != xscr2->chg2 ||
-				xdl_merge_cmp_lines(xe1, xscr1->i2,
-					xe2, xscr2->i2,
-					xscr1->chg2, xpp->flags)) {
+				xdl_merge_cmp_lines(&ctx->xe1, xscr1->i2,
+						&ctx->xe2, xscr2->i2,
+						xscr1->chg2, xpp->flags)) {
 			/* conflict */
 			int off = xscr1->i1 - xscr2->i1;
 			int ffo = off + xscr1->chg1 - xscr2->chg1;
@@ -602,11 +602,13 @@ static int xdl_do_merge(xdfenv_t *xe1, xdchange_t *xscr1,
 				chg1 -= ffo;
 			} else
 				chg2 += ffo;
-			if (xdl_append_merge(&c, 0,
-					     i0, chg0, i1, chg1, i2, chg2)) {
-				xdl_cleanup_merge(changes);
-				return -1;
+			int cres = xdl_append_merge(&c, 0,
+					     i0, chg0, i1, chg1, i2, chg2);
+			if (cres < 0) {
+				xdl_cleanup_merge(ctx->changes);
+				return XDL_MERGE_ERROR;
 			}
+			ctx->num_conflicts += cres;
 		}
 
 		i1 = xscr1->i1 + xscr1->chg1;
@@ -618,122 +620,196 @@ static int xdl_do_merge(xdfenv_t *xe1, xdchange_t *xscr1,
 			xscr1 = xscr1->next;
 	}
 	while (xscr1) {
-		if (!changes)
-			changes = c;
+		if (!ctx->changes)
+			ctx->changes = c;
 		i0 = xscr1->i1;
 		i1 = xscr1->i2;
-		i2 = xscr1->i1 + xe2->xdf2.nrec - xe2->xdf1.nrec;
+		i2 = xscr1->i1 + ctx->xe2.xdf2.nrec - ctx->xe2.xdf1.nrec;
 		chg0 = xscr1->chg1;
 		chg1 = xscr1->chg2;
 		chg2 = xscr1->chg1;
-		if (xdl_append_merge(&c, 1,
-				     i0, chg0, i1, chg1, i2, chg2)) {
-			xdl_cleanup_merge(changes);
-			return -1;
+		int cres = xdl_append_merge(&c, 1,
+				     i0, chg0, i1, chg1, i2, chg2);
+		if (cres<0) {
+			xdl_cleanup_merge(ctx->changes);
+			return XDL_MERGE_ERROR;
 		}
+		ctx->num_changes[0] += cres;
 		xscr1 = xscr1->next;
 	}
 	while (xscr2) {
-		if (!changes)
-			changes = c;
+		if (!ctx->changes)
+			ctx->changes = c;
 		i0 = xscr2->i1;
-		i1 = xscr2->i1 + xe1->xdf2.nrec - xe1->xdf1.nrec;
+		i1 = xscr2->i1 + ctx->xe1.xdf2.nrec - ctx->xe1.xdf1.nrec;
 		i2 = xscr2->i2;
 		chg0 = xscr2->chg1;
 		chg1 = xscr2->chg1;
 		chg2 = xscr2->chg2;
-		if (xdl_append_merge(&c, 2,
-				     i0, chg0, i1, chg1, i2, chg2)) {
-			xdl_cleanup_merge(changes);
-			return -1;
+		int cres = xdl_append_merge(&c, 2,
+				     i0, chg0, i1, chg1, i2, chg2);
+		if (cres<0) {
+			xdl_cleanup_merge(ctx->changes);
+			return XDL_MERGE_ERROR;
 		}
+		ctx->num_changes[1] += cres;
 		xscr2 = xscr2->next;
 	}
-	if (!changes)
-		changes = c;
+	if (!ctx->changes)
+		ctx->changes = c;
 	/* refine conflicts */
 	if (style == XDL_MERGE_ZEALOUS_DIFF3) {
-		xdl_refine_zdiff3_conflicts(xe1, xe2, changes, xpp);
+		xdl_refine_zdiff3_conflicts(&ctx->xe1, &ctx->xe2, ctx->changes, xpp);
 	} else if (XDL_MERGE_ZEALOUS <= level &&
-		   (xdl_refine_conflicts(xe1, xe2, changes, xpp) < 0 ||
-		    xdl_simplify_non_conflicts(xe1, changes,
+		   (xdl_refine_conflicts(&ctx->xe1, &ctx->xe2, ctx->changes, xpp) < 0 ||
+		    xdl_simplify_non_conflicts(&ctx->xe1, ctx->changes,
 					       XDL_MERGE_ZEALOUS < level) < 0)) {
-		xdl_cleanup_merge(changes);
-		return -1;
+		xdl_cleanup_merge(ctx->changes);
+		return XDL_MERGE_ERROR;
 	}
+	return ctx->num_conflicts == 0 ? XDL_MERGE_OK : XDL_MERGE_CONFLICTS_UNRESOLVED;
+}
+
+/*
+ * returns < 0 on error, == 0 for no conflicts, else number of conflicts
+ */
+static int xdl_do_merge_output(xmctx_merge_t *ctx, mmbuffer_t *result)
+{
+	int style = ctx->xmp.style;
+	int favor = ctx->xmp.favor;
+
 	/* output */
 	if (result) {
-		int marker_size = xmp->marker_size;
-		int size = xdl_fill_merge_buffer(xe1, name1, xe2, name2,
-						 ancestor_name,
-						 favor, changes, NULL, style,
+		int marker_size = ctx->xmp.marker_size;
+		int size = xdl_fill_merge_buffer(&ctx->xe1, ctx->file1,
+						 &ctx->xe2, ctx->file2,
+						 ctx->ancestor,
+						 favor, ctx->changes, NULL, style,
 						 marker_size);
 		result->ptr = xdl_malloc(size);
 		if (!result->ptr) {
-			xdl_cleanup_merge(changes);
+			xdl_cleanup_merge(ctx->changes);
 			return -1;
 		}
 		result->size = size;
-		xdl_fill_merge_buffer(xe1, name1, xe2, name2,
-				      ancestor_name, favor, changes,
+		xdl_fill_merge_buffer(&ctx->xe1, ctx->file1,
+					  &ctx->xe2, ctx->file2,
+				      ctx->ancestor, favor, ctx->changes,
 				      result->ptr, style, marker_size);
 	}
-	return xdl_cleanup_merge(changes);
+	return xdl_cleanup_merge(ctx->changes);
 }
 
+static char exp[128];
 int xdl_merge(mmfile_t *orig, mmfile_t *mf1, mmfile_t *mf2,
-		xmparam_t const *xmp, mmbuffer_t *result)
+		xmparam_t const *xmp, ll_result_t *result)
 {
-	xdchange_t *xscr1 = NULL, *xscr2 = NULL;
-	xdfenv_t xe1, xe2;
 	int status = -1;
-	xpparam_t const *xpp = &xmp->xpp;
+	xmctx_merge_t ctx = {
+			.orig = orig,
+			.mf1 = mf1,
+			.mf2 = mf2,
+			.xmp = *xmp,
+			.ancestor = xmp->labels[XMP_LABEL_ANCESTOR],
+			.file1 = xmp->labels[XMP_LABEL_HEAD],
+			.file2 = xmp->labels[XMP_LABEL_BRANCH],
+
+	};
+
+	enum xdl_merge_result res;
+
+	res = xdl_merge_init(&ctx);
+
+	if (res >= XDL_MERGE_OK)
+	{
+		status = xdl_merge_output(&ctx, &result->content);
+		xdl_merge_cleanup(&ctx);
+	}
+	if (res == XDL_MERGE_ERROR || status < 0) {
+		result->resolution_explanation = "OOM";
+	} else if (res == XDL_MERGE_CONFLICTS_UNRESOLVED) {
+		snprintf(exp, sizeof(exp),
+			xmp->favor == XDL_MERGE_FAVOR_OURS ? _("resolved %i conflicts, kept ours") :
+			xmp->favor == XDL_MERGE_FAVOR_THEIRS ? _("resolved %i conflicts, took theirs") :
+			xmp->favor == XDL_MERGE_FAVOR_UNION ?  _("resolved %i conflicts, took both") :
+			_("%u unresolved conflicts"), ctx.num_conflicts);
+		result->resolution_explanation = exp;
+	}
+
+	return status;
+}
+
+enum xdl_merge_result xdl_merge_init(xmctx_merge_t *ctx)
+{
+	ctx->xscr2 = NULL;
+	ctx->xscr1 = NULL;
+	xpparam_t const *xpp = &ctx->xmp.xpp;
+
+	if (xdl_do_diff(ctx->orig, ctx->mf1, xpp, &ctx->xe1) < 0)
+		return XDL_MERGE_ERROR;
+
+	if (xdl_do_diff(ctx->orig, ctx->mf2, xpp, &ctx->xe2) < 0)
+		goto free_xe1; /* avoid double free of xe2 */
+
+	if (xdl_change_compact(&ctx->xe1.xdf1, &ctx->xe1.xdf2, xpp->flags) < 0 ||
+	    xdl_change_compact(&ctx->xe1.xdf2, &ctx->xe1.xdf1, xpp->flags) < 0 ||
+	    xdl_build_script(&ctx->xe1, &ctx->xscr1) < 0)
+		goto out;
+
+	if (xdl_change_compact(&ctx->xe2.xdf1, &ctx->xe2.xdf2, xpp->flags) < 0 ||
+	    xdl_change_compact(&ctx->xe2.xdf2, &ctx->xe2.xdf1, xpp->flags) < 0 ||
+	    xdl_build_script(&ctx->xe2, &ctx->xscr2) < 0)
+		goto out;
+
+	if (ctx->xscr1 && ctx->xscr2) {
+		return xdl_do_merge_calc(ctx);
+	}
+	else
+		return XDL_MERGE_OK;
+
+ out:
+	xdl_merge_cleanup(ctx);
+	return XDL_MERGE_ERROR;
+
+ free_xe1:
+	xdl_free_env(&ctx->xe1);
+
+	return XDL_MERGE_ERROR;
+}
+
+int xdl_merge_output(xmctx_merge_t *ctx, mmbuffer_t *result)
+{
+	int status = -1;
 
 	result->ptr = NULL;
 	result->size = 0;
 
-	if (xdl_do_diff(orig, mf1, xpp, &xe1) < 0)
-		return -1;
-
-	if (xdl_do_diff(orig, mf2, xpp, &xe2) < 0)
-		goto free_xe1; /* avoid double free of xe2 */
-
-	if (xdl_change_compact(&xe1.xdf1, &xe1.xdf2, xpp->flags) < 0 ||
-	    xdl_change_compact(&xe1.xdf2, &xe1.xdf1, xpp->flags) < 0 ||
-	    xdl_build_script(&xe1, &xscr1) < 0)
-		goto out;
-
-	if (xdl_change_compact(&xe2.xdf1, &xe2.xdf2, xpp->flags) < 0 ||
-	    xdl_change_compact(&xe2.xdf2, &xe2.xdf1, xpp->flags) < 0 ||
-	    xdl_build_script(&xe2, &xscr2) < 0)
-		goto out;
-
-	if (!xscr1) {
-		result->ptr = xdl_malloc(mf2->size);
+	if (!ctx->xscr1) {
+		result->ptr = xdl_malloc(ctx->mf2->size);
 		if (!result->ptr)
-			goto out;
+			return status;
 		status = 0;
-		memcpy(result->ptr, mf2->ptr, mf2->size);
-		result->size = mf2->size;
-	} else if (!xscr2) {
-		result->ptr = xdl_malloc(mf1->size);
+		memcpy(result->ptr, ctx->mf2->ptr, ctx->mf2->size);
+		result->size = ctx->mf2->size;
+	} else if (!ctx->xscr2) {
+		result->ptr = xdl_malloc(ctx->mf1->size);
 		if (!result->ptr)
-			goto out;
+			return status;
 		status = 0;
-		memcpy(result->ptr, mf1->ptr, mf1->size);
-		result->size = mf1->size;
+		memcpy(result->ptr, ctx->mf1->ptr, ctx->mf1->size);
+		result->size = ctx->mf1->size;
 	} else {
-		status = xdl_do_merge(&xe1, xscr1,
-				      &xe2, xscr2,
-				      xmp, result);
+		status = xdl_do_merge_output(ctx, result);
 	}
- out:
-	xdl_free_script(xscr1);
-	xdl_free_script(xscr2);
-
-	xdl_free_env(&xe2);
- free_xe1:
-	xdl_free_env(&xe1);
 
 	return status;
+}
+
+void xdl_merge_cleanup(xmctx_merge_t *ctx)
+{
+	xdl_free_script(ctx->xscr1);
+	xdl_free_script(ctx->xscr2);
+
+	xdl_free_env(&ctx->xe2);
+	xdl_free_env(&ctx->xe1);
 }

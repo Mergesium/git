@@ -2659,3 +2659,15 @@ int require_clean_work_tree(struct repository *r,
 
 	return err;
 }
+
+enum commit_whence determine_whence(struct wt_status *s)
+{
+	enum commit_whence whence;
+	if (file_exists(git_path_merge_head(the_repository)))
+		whence = FROM_MERGE;
+	else if (!sequencer_determine_whence(the_repository, &whence))
+		whence = FROM_COMMIT;
+	if (s)
+		s->whence = whence;
+	return whence;
+}

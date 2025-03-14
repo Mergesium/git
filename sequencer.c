@@ -15,6 +15,7 @@
 #include "diff.h"
 #include "revision.h"
 #include "rerere.h"
+#include "merge.h"
 #include "merge-ort.h"
 #include "merge-ort-wrappers.h"
 #include "refs.h"
@@ -622,11 +623,10 @@ static int do_recursive_merge(struct repository *r,
 			      struct object_id *head, struct strbuf *msgbuf,
 			      struct replay_opts *opts)
 {
-	struct merge_options o;
-	struct merge_result result;
+	struct merge_xopts_common xc = MERGE_XOPTS_COMMON_INIT;
+	struct merge_ort_result result;
 	struct tree *next_tree, *base_tree, *head_tree;
 	int clean, show_output;
-	int i;
 	struct lock_file index_lock = LOCK_INIT;
 
 	if (repo_hold_locked_index(r, &index_lock, LOCK_REPORT_ON_ERROR) < 0)
@@ -634,20 +634,29 @@ static int do_recursive_merge(struct repository *r,
 
 	repo_read_index(r);
 
-	init_merge_options(&o, r);
+	struct merge_options_common oc = {
+		.xopts = (const char **) opts->xopts,
+		.xopts_nr = opts->xopts_nr,
+		.repo = r,
+		.show_progress = 1,
+//		.option_link = opts->option_link,
+	};
+
+	merge_options_common_config(&oc);
+	struct merge_options o = {
+		.xc = &xc
+	};
+	init_merge_recursive_options(&o, &oc, &xc);
+	o.oc = oc;
+
 	o.ancestor = base ? base_label : "(empty tree)";
 	o.branch1 = "HEAD";
 	o.branch2 = next ? next_label : "(empty tree)";
-	if (is_rebase_i(opts))
-		o.buffer_output = 2;
 	o.show_rename_progress = 1;
 
 	head_tree = parse_tree_indirect(head);
 	next_tree = next ? get_commit_tree(next) : empty_tree(r);
 	base_tree = base ? get_commit_tree(base) : empty_tree(r);
-
-	for (i = 0; i < opts->xopts_nr; i++)
-		parse_merge_opt(&o, opts->xopts[i]);
 
 	if (!opts->strategy || !strcmp(opts->strategy, "ort")) {
 		memset(&result, 0, sizeof(result));
@@ -666,10 +675,10 @@ static int do_recursive_merge(struct repository *r,
 		clean = result.clean;
 	} else {
 		ensure_full_index(r->index);
-		clean = merge_trees(&o, head_tree, next_tree, base_tree);
+		clean = merge_recursive_trees(&o, head_tree, next_tree, base_tree);
 		if (is_rebase_i(opts) && clean <= 0)
-			fputs(o.obuf.buf, stdout);
-		strbuf_release(&o.obuf);
+			fputs(o.oc.bo.obuf.buf, stdout);
+		strbuf_release(&o.oc.bo.obuf);
 	}
 	if (clean < 0) {
 		rollback_lock_file(&index_lock);
@@ -1318,7 +1327,6 @@ void print_commit_summary(struct repository *r,
 	repo_init_revisions(r, &rev, prefix);
 	setup_revisions(0, NULL, &rev, NULL);
 
-	rev.diff = 1;
 	rev.diffopt.output_format =
 		DIFF_FORMAT_SHORTSTAT | DIFF_FORMAT_SUMMARY;
 
@@ -3755,7 +3763,6 @@ static int do_merge(struct repository *r,
 		 !strcmp(opts->strategy, "recursive") ||
 		 !strcmp(opts->strategy, "ort")) ?
 		NULL : opts->strategy;
-	struct merge_options o;
 	int merge_arg_len, oneline_offset, can_fast_forward, ret, k;
 	static struct lock_file lock;
 	const char *p;
@@ -3792,6 +3799,7 @@ static int do_merge(struct repository *r,
 			ret = error(_("unable to parse '%.*s'"), k, p);
 			goto leave_merge;
 		}
+		set_merge_remote_desc(merge_commit, ref_name.buf, &merge_commit->object);
 		tail = &commit_list_insert(merge_commit, tail)->next;
 		p += k;
 		merge_arg_len = p - arg;
@@ -3964,6 +3972,7 @@ static int do_merge(struct repository *r,
 		ret = run_command(&cmd);
 
 		/* force re-reading of the cache */
+		BUG("index is not previously read. The octopus logic is fishy, needs review");
 		if (!ret && (discard_index(r->index) < 0 ||
 			     repo_read_index(r) < 0))
 			ret = error(_("could not read index"));
@@ -3971,43 +3980,33 @@ static int do_merge(struct repository *r,
 	}
 
 	merge_commit = to_merge->item;
-	bases = get_merge_bases(head_commit, merge_commit);
-	if (bases && oideq(&merge_commit->object.oid,
-			   &bases->item->object.oid)) {
-		ret = 0;
-		/* skip merging an ancestor of HEAD */
-		goto leave_merge;
-	}
 
-	write_message(oid_to_hex(&merge_commit->object.oid), the_hash_algo->hexsz,
-		      git_path_merge_head(r), 0);
-	write_message("no-ff", 5, git_path_merge_mode(r), 0);
+	struct merge_options_common oc = {.repo = r, .bo = {.buffer_output = 2,},};
+	struct merge_xopts_common xc = MERGE_XOPTS_COMMON_INIT;
+	struct strbuf merge_msg = STRBUF_INIT;
 
-	bases = reverse_commit_list(bases);
+	oc.overwrite_ignore = 0;
+	oc.allow_unrelated_histories = -1;
+	oc.option_commit = 1;
+	oc.show_progress = 0;
+	oc.xopts_nr = opts->xopts_nr;
+	oc.xopts = (const char **)opts->xopts;
+	oc.head_label = "HEAD";
+	assert((!commit || merge_msg.alloc) && "merge_msg should be allocated, to allow appending");
+	oc.merge_msg = &merge_msg;
+	xc.conflictLabels = MERGE_CONFLICT_LABELS_BASIC;
+	merge_options_common_config(&oc);
 
-	repo_read_index(r);
-	init_merge_options(&o, r);
-	o.branch1 = "HEAD";
-	o.branch2 = ref_name.buf;
-	o.buffer_output = 2;
-
+	enum ll_merge_result mr;
 	if (!opts->strategy || !strcmp(opts->strategy, "ort")) {
-		/*
-		 * TODO: Should use merge_incore_recursive() and
-		 * merge_switch_to_result(), skipping the call to
-		 * merge_switch_to_result() when we don't actually need to
-		 * update the index and working copy immediately.
-		 */
-		ret = merge_ort_recursive(&o,
-					  head_commit, merge_commit, bases,
-					  &i);
+		mr = merge_ort_wrap(&oc, &xc, head_commit, to_merge);
 	} else {
-		ret = merge_recursive(&o, head_commit, merge_commit, bases,
-				      &i);
+		mr = merge_recursive_wrap(&oc, &xc, head_commit, to_merge);
 	}
+	ret = ll_result_tristate(mr);
 	if (ret <= 0)
-		fputs(o.obuf.buf, stdout);
-	strbuf_release(&o.obuf);
+		fputs(oc.bo.obuf.buf, stdout);
+	strbuf_release(&oc.bo.obuf);
 	if (ret < 0) {
 		error(_("could not even attempt to merge '%.*s'"),
 		      merge_arg_len, arg);
@@ -4023,36 +4022,45 @@ static int do_merge(struct repository *r,
 	 */
 	ret = !ret;
 
-	if (r->index->cache_changed &&
-	    write_locked_index(r->index, &lock, COMMIT_LOCK)) {
-		ret = error(_("merge: Unable to write new index file"));
-		goto leave_merge;
+	if (r->index->cache_changed) {
+	    if (write_locked_index(r->index, &lock, COMMIT_LOCK)) {
+			ret = error(_("merge: Unable to write new index file"));
+			goto leave_merge;
+		}
+		/* Swap the temporary and permanent indexes.
+		* The old permanent index will be discarded, the new temp index
+		* will be kept as the new permanent index.
+		*/
+		struct index_state *swap_index = the_repository->index;
+		the_repository->index = r->index;
+		r->index = swap_index;
 	}
 
 	rollback_lock_file(&lock);
 	if (ret)
 		repo_rerere(r, opts->allow_rerere_auto);
-	else
-		/*
-		 * In case of problems, we now want to return a positive
-		 * value (a negative one would indicate that the `merge`
-		 * command needs to be rescheduled).
-		 */
-		ret = !!run_git_commit(git_path_merge_msg(r), opts,
-				       run_commit_flags);
-
+	/*
+		* In case of problems, we now want to return a positive
+		* value (a negative one would indicate that the `merge`
+		* command needs to be rescheduled).
+		*/
 	if (!ret && flags & TODO_EDIT_MERGE_MSG) {
 	fast_forward_edit:
 		*check_todo = 1;
-		run_commit_flags |= AMEND_MSG | EDIT_MSG | VERIFY_MSG;
-		ret = !!run_git_commit(NULL, opts, run_commit_flags);
+		run_commit_flags |= EDIT_MSG | VERIFY_MSG;
 	}
-
+	struct commit_list *replaced_heads = write_merge_state(&oc, &xc, to_merge, 0);
+	free_commit_list(replaced_heads);
+	const char *msg = git_path_merge_msg(r);
+	ret = !!run_git_commit(msg, opts,
+					run_commit_flags);
 
 leave_merge:
+	strbuf_release(&merge_msg);
 	strbuf_release(&ref_name);
 	rollback_lock_file(&lock);
 	free_commit_list(to_merge);
+	free_commit_list(bases);
 	return ret;
 }
 
@@ -4085,14 +4093,17 @@ static enum todo_command peek_command(struct todo_list *todo_list, int offset)
 void create_autostash(struct repository *r, const char *path)
 {
 	struct strbuf buf = STRBUF_INIT;
+#if 1
 	struct lock_file lock_file = LOCK_INIT;
 	int fd;
-
+	/* The caller must call with locked index
+	 */
 	fd = repo_hold_locked_index(r, &lock_file, 0);
 	refresh_index(r->index, REFRESH_QUIET, NULL, NULL, NULL);
 	if (0 <= fd)
 		repo_update_index_if_able(r, &lock_file);
 	rollback_lock_file(&lock_file);
+#endif
 
 	if (has_unstaged_changes(r, 1) ||
 	    has_uncommitted_changes(r, 1)) {
@@ -4512,7 +4523,6 @@ cleanup_head_ref:
 
 			memset(&log_tree_opt, 0, sizeof(log_tree_opt));
 			repo_init_revisions(r, &log_tree_opt, NULL);
-			log_tree_opt.diff = 1;
 			log_tree_opt.diffopt.output_format =
 				DIFF_FORMAT_DIFFSTAT;
 			log_tree_opt.disable_stdin = 1;

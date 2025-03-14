@@ -18,6 +18,7 @@
 #include "diff-merges.h"
 #include "refs.h"
 #include "refspec.h"
+#include "cache.h"
 #include "commit.h"
 #include "diffcore.h"
 #include "revision.h"
@@ -29,6 +30,9 @@
 #include "color.h"
 #include "rerere.h"
 #include "help.h"
+#include "ll-merge.h"
+#include "merge.h"
+#include "merge-interface.h"
 #include "merge-recursive.h"
 #include "merge-ort-wrappers.h"
 #include "resolve-undo.h"
@@ -45,14 +49,31 @@
 #include "wt-status.h"
 #include "commit-graph.h"
 
+/* strategies which can be required by other strategies.
+ * eg, the "resolve" is always preceded by the "trivial"
+ * strategy.
+ */
+#define PREREQUISITES_SHIFT 16
+#define REQUIRES(a) ((a) << PREREQUISITES_SHIFT)
+
 #define DEFAULT_TWOHEAD (1<<0)
 #define DEFAULT_OCTOPUS (1<<1)
 #define NO_FAST_FORWARD (1<<2)
-#define NO_TRIVIAL      (1<<3)
+#define TRIVIAL      	(1<<3)
+#define SUBTREE_MERGE	(1<<4)
+#define OCTOPUS_MERGE	(1<<5)
+#define DEFAULT_GUIDED  (1<<6)
+
+typedef enum ll_merge_result (*merge_strategy_fn_t)(
+	struct merge_options_common *opt,
+	struct merge_xopts_common *xc,
+	struct commit *head,
+	struct commit_list *remoteheads);
 
 struct strategy {
 	const char *name;
 	unsigned attr;
+	merge_strategy_fn_t merge;
 };
 
 static const char * const builtin_merge_usage[] = {
@@ -65,12 +86,13 @@ static const char * const builtin_merge_usage[] = {
 static int show_diffstat = 1, shortlog_len = -1, squash;
 static int option_commit = -1;
 static int option_edit = -1;
-static int allow_trivial = 1, have_message, verify_signatures;
+static int have_message, verify_signatures;
 static int check_trust_level = 1;
 static int overwrite_ignore = 1;
 static struct strbuf merge_msg = STRBUF_INIT;
 static struct strategy **use_strategies;
-static size_t use_strategies_nr, use_strategies_alloc;
+static unsigned use_strategies_nr;
+static size_t use_strategies_alloc;
 static const char **xopts;
 static size_t xopts_nr, xopts_alloc;
 static const char *branch;
@@ -88,23 +110,30 @@ static const char *sign_commit;
 static int autostash;
 static int no_verify;
 static char *into_name;
+static int has_commit_graph;
+
+static enum ll_merge_result merge_trivial(struct merge_options_common *oc,
+	struct merge_xopts_common *xc,
+	struct commit *head, struct commit_list *remoteheads);
 
 static struct strategy all_strategy[] = {
-	{ "recursive",  NO_TRIVIAL },
-	{ "octopus",    DEFAULT_OCTOPUS },
-	{ "ort",        DEFAULT_TWOHEAD | NO_TRIVIAL },
-	{ "resolve",    0 },
-	{ "ours",       NO_FAST_FORWARD | NO_TRIVIAL },
-	{ "subtree",    NO_FAST_FORWARD | NO_TRIVIAL },
+	{ "recursive",  0,
+		merge_recursive_wrap },
+	{ "octopus",    DEFAULT_OCTOPUS | OCTOPUS_MERGE,
+		NULL },
+	{ "ort",        DEFAULT_TWOHEAD,
+		merge_ort_wrap },
+	{ "trivial",	TRIVIAL,
+		merge_trivial },
+	{ "resolve",    REQUIRES(TRIVIAL),
+		NULL },
+	{ "ours",       NO_FAST_FORWARD,
+		NULL },
+	{ "subtree",    NO_FAST_FORWARD | SUBTREE_MERGE,
+		merge_recursive_wrap },
 };
 
 static const char *pull_twohead, *pull_octopus;
-
-enum ff_type {
-	FF_NO,
-	FF_ALLOW,
-	FF_ONLY
-};
 
 static enum ff_type fast_forward = FF_ALLOW;
 
@@ -164,16 +193,9 @@ static struct strategy *get_strategy(const char *name)
 	struct strategy *ret;
 	static struct cmdnames main_cmds, other_cmds;
 	static int loaded;
-	char *default_strategy = getenv("GIT_TEST_MERGE_ALGORITHM");
 
 	if (!name)
 		return NULL;
-
-	if (default_strategy &&
-	    !strcmp(default_strategy, "ort") &&
-	    !strcmp(name, "recursive")) {
-		name = "ort";
-	}
 
 	for (i = 0; i < ARRAY_SIZE(all_strategy); i++)
 		if (!strcmp(name, all_strategy[i].name))
@@ -214,12 +236,14 @@ static struct strategy *get_strategy(const char *name)
 
 	CALLOC_ARRAY(ret, 1);
 	ret->name = xstrdup(name);
-	ret->attr = NO_TRIVIAL;
 	return ret;
 }
 
+static void add_strategies(const char *string, unsigned attr);
 static void append_strategy(struct strategy *s)
 {
+	if (s->attr >> PREREQUISITES_SHIFT)
+		add_strategies(NULL, s->attr >> PREREQUISITES_SHIFT);
 	ALLOC_GROW(use_strategies, use_strategies_nr + 1, use_strategies_alloc);
 	use_strategies[use_strategies_nr++] = s;
 }
@@ -404,13 +428,12 @@ static void finish_up_to_date(void)
 		else
 			puts(_("Already up to date."));
 	}
-	remove_merge_branch_state(the_repository);
 }
 
-static void squash_message(struct commit *commit, struct commit_list *remoteheads)
+static void squash_message(struct commit *commit, struct commit_list *remoteheads,
+	struct strbuf *out)
 {
 	struct rev_info rev;
-	struct strbuf out = STRBUF_INIT;
 	struct commit_list *j;
 	struct pretty_print_context ctx = {0};
 
@@ -433,16 +456,13 @@ static void squash_message(struct commit *commit, struct commit_list *remotehead
 	ctx.abbrev = rev.abbrev;
 	ctx.date_mode = rev.date_mode;
 	ctx.fmt = rev.commit_format;
-
-	strbuf_addstr(&out, "Squashed commit of the following:\n");
+	strbuf_addstr(out, "Squashed commit of the following:\n");
 	while ((commit = get_revision(&rev)) != NULL) {
-		strbuf_addch(&out, '\n');
-		strbuf_addf(&out, "commit %s\n",
+		strbuf_addch(out, '\n');
+		strbuf_addf(out, "commit %s\n",
 			oid_to_hex(&commit->object.oid));
-		pretty_print_commit(&ctx, commit, &out);
+		pretty_print_commit(&ctx, commit, out);
 	}
-	write_file_buf(git_path_squash_msg(the_repository), out.buf, out.len);
-	strbuf_release(&out);
 }
 
 static void finish(struct commit *head_commit,
@@ -461,7 +481,7 @@ static void finish(struct commit *head_commit,
 			getenv("GIT_REFLOG_ACTION"), msg);
 	}
 	if (squash) {
-		squash_message(head_commit, remoteheads);
+		squash_message(head_commit, remoteheads, &merge_msg);
 	} else {
 		if (verbosity >= 0 && !merge_msg.len)
 			printf(_("No merge message -- not updating HEAD\n"));
@@ -473,6 +493,8 @@ static void finish(struct commit *head_commit,
 			 * user should see them.
 			 */
 			run_auto_maintenance(verbosity < 0);
+			/* FIXME: memleak auto-maintenance closes the object store if enabled */
+			// initialize_the_repository();
 		}
 	}
 	if (new_head && show_diffstat) {
@@ -667,6 +689,7 @@ static int git_merge_config(const char *k, const char *v, void *cb)
 	return git_diff_ui_config(k, v, cb);
 }
 
+
 static int read_tree_trivial(struct object_id *common, struct object_id *head,
 			     struct object_id *one)
 {
@@ -698,9 +721,7 @@ static int read_tree_trivial(struct object_id *common, struct object_id *head,
 		parse_tree(trees[i]);
 		init_tree_desc(t+i, trees[i]->buffer, trees[i]->size);
 	}
-	if (unpack_trees(nr_trees, t, &opts))
-		return -1;
-	return 0;
+	return unpack_trees(nr_trees, t, &opts);
 }
 
 static void write_tree_trivial(struct object_id *oid)
@@ -709,63 +730,74 @@ static void write_tree_trivial(struct object_id *oid)
 		die(_("git write-tree failed to write a tree"));
 }
 
-static int try_merge_strategy(const char *strategy, struct commit_list *common,
+/* NEEDSWORK: this fn is heavily hardcoded for recursive/ort,
+ * should be more flexible to allow any strategy
+ */
+static enum ll_merge_result try_merge_strategy(const struct strategy *strategy,
+				  struct merge_options_common *oc,
+				  struct merge_xopts_common *xc,
 			      struct commit_list *remoteheads,
-			      struct commit *head)
+			      struct commit *head,
+			      struct commit_list **bases)
 {
-	const char *head_arg = "HEAD";
+	struct lock_file lock = LOCK_INIT;
 
-	if (refresh_and_write_cache(REFRESH_QUIET, SKIP_IF_UNCHANGED, 0) < 0)
-		return error(_("Unable to write index."));
+// fprintf(stderr,_("report from %s at %s:%i\n"), __FUNCTION__, __FILE__, __LINE__);
+	if (!remoteheads)
+		return LL_MERGE_UPTODATE;
 
-	if (!strcmp(strategy, "recursive") || !strcmp(strategy, "subtree") ||
-	    !strcmp(strategy, "ort")) {
-		struct lock_file lock = LOCK_INIT;
-		int clean, x;
-		struct commit *result;
-		struct commit_list *reversed = NULL;
-		struct merge_options o;
-		struct commit_list *j;
+// fprintf(stderr,_("report from %s at %s:%i\n"), __FUNCTION__, __FILE__, __LINE__);
+	hold_locked_index(&lock, LOCK_DIE_ON_ERROR);
 
-		if (remoteheads->next) {
-			error(_("Not handling anything other than two heads merge."));
-			return 2;
+	if (strategy->merge) {
+		enum ll_merge_result res;
+
+		res = strategy->merge(oc, xc, head, remoteheads);
+		if (res <= LL_MERGE_ERROR || res >= LL_MERGE_REQUIRES_INDEX_V5)
+			rollback_lock_file(&lock);
+		else if (write_locked_index(oc->repo->index, &lock,
+					COMMIT_LOCK | (SKIP_IF_UNCHANGED & ~!(res != LL_MERGE_OK_FF))))
+			die(_("unable to write %s"), get_index_file());
+		return res;
+	} else {
+		struct commit_list *common;
+
+		if (!remoteheads->next)
+			common = get_merge_bases(head, remoteheads->item);
+		else {
+			struct commit_list *list = remoteheads;
+			commit_list_insert(head, &list);
+			common = get_octopus_merge_bases(list);
+			free(list);
 		}
 
-		init_merge_options(&o, the_repository);
-		if (!strcmp(strategy, "subtree"))
-			o.subtree_shift = "";
+		enum ll_merge_result common_res =
+			merge_common_scenarios_multibase(oc, xc, head, remoteheads, common);
+		if (common_res <= LL_MERGE_ERROR || common_res >= LL_MERGE_REQUIRES_INDEX_V5) {
+			rollback_lock_file(&lock);
+			return common_res;
+		} else if (common_res != LL_MERGE_CONFLICTS_UNRESOLVED) {
+			if (write_locked_index(oc->repo->index, &lock,
+					COMMIT_LOCK | (SKIP_IF_UNCHANGED & ~!(common_res != LL_MERGE_OK_FF))))
+				die(_("unable to write %s"), get_index_file());
+			return common_res;
+		}
+		rollback_lock_file(&lock);
 
-		o.show_rename_progress =
-			show_progress == -1 ? isatty(2) : show_progress;
+		int cmd_res = try_merge_command(the_repository,
+					 strategy->name, xopts_nr, xopts,
+					 common, oc->head_label, remoteheads);
 
-		for (x = 0; x < xopts_nr; x++)
-			if (parse_merge_opt(&o, xopts[x]))
-				die(_("unknown strategy option: -X%s"), xopts[x]);
-
-		o.branch1 = head_arg;
-		o.branch2 = merge_remote_util(remoteheads->item)->name;
-
-		for (j = common; j; j = j->next)
-			commit_list_insert(j->item, &reversed);
-
-		hold_locked_index(&lock, LOCK_DIE_ON_ERROR);
-		if (!strcmp(strategy, "ort"))
-			clean = merge_ort_recursive(&o, head, remoteheads->item,
-						    reversed, &result);
-		else
-			clean = merge_recursive(&o, head, remoteheads->item,
-						reversed, &result);
-		if (clean < 0)
-			exit(128);
-		if (write_locked_index(&the_index, &lock,
-				       COMMIT_LOCK | SKIP_IF_UNCHANGED))
-			die(_("unable to write %s"), get_index_file());
-		return clean ? 0 : 1;
-	} else {
-		return try_merge_command(the_repository,
-					 strategy, xopts_nr, xopts,
-					 common, head_arg, remoteheads);
+		free_commit_list(common);
+		/*
+		 * The backend exits with 1 when conflicts are
+		 * left to be resolved, with 2 when it does not
+		 * handle the given merge at all.
+		 */
+		return cmd_res == 2 ? LL_MERGE_EEXIST :
+			cmd_res == 1 ? LL_MERGE_CONFLICTS_UNRESOLVED :
+			!cmd_res ? LL_MERGE_OK :
+			LL_MERGE_ERROR;
 	}
 }
 
@@ -815,14 +847,14 @@ static void read_merge_msg(struct strbuf *msg)
 		die_errno(_("Could not read from '%s'"), filename);
 }
 
-static void write_merge_state(struct commit_list *);
-static void abort_commit(struct commit_list *remoteheads, const char *err_msg)
+static void postpone_commit(const struct merge_options_common *oc,
+	const char *err_msg)
 {
 	if (err_msg)
 		error("%s", err_msg);
 	fprintf(stderr,
 		_("Not committing merge; use 'git commit' to complete the merge.\n"));
-	write_merge_state(remoteheads);
+	strbuf_addch(oc->merge_msg, '\n');
 	exit(1);
 }
 
@@ -838,18 +870,28 @@ static const char no_scissors_editor_comment[] =
 N_("Lines starting with '%c' will be ignored, and an empty message aborts\n"
    "the commit.\n");
 
-static void write_merge_heads(struct commit_list *);
-static void prepare_to_commit(struct commit_list *remoteheads)
+static struct commit_list *prepare_to_commit(const struct merge_options_common *oc,
+	const struct merge_xopts_common *xc,
+	struct commit_list *remoteheads,
+	struct commit_list *bases)  __attribute__((warn_unused_result));
+static struct commit_list *prepare_to_commit(const struct merge_options_common *oc,
+	const struct merge_xopts_common *xc,
+	struct commit_list *remoteheads,
+	struct commit_list *bases)
 {
-	struct strbuf msg = STRBUF_INIT;
 	const char *index_file = get_index_file();
 
+	// FIXME: writing remote heads to disk is not needed when auto-committing,
+	// except if GPG signing fails and the commit must be postponed.
+	// postpone_commit does a 2nd replacement!!!!
+	struct commit_list *replaced_heads =
+		write_merge_state(oc, xc, remoteheads, 1);
 	if (!no_verify) {
 		int invoked_hook;
 
 		if (run_commit_hook(0 < option_edit, index_file, &invoked_hook,
 				    "pre-merge-commit", NULL))
-			abort_commit(remoteheads, NULL);
+			postpone_commit(oc, NULL);
 		/*
 		 * Re-read the index as pre-merge-commit hook could have updated it,
 		 * and write it out as a tree.  We must do this before we invoke
@@ -859,122 +901,109 @@ static void prepare_to_commit(struct commit_list *remoteheads)
 			discard_cache();
 	}
 	read_cache_from(index_file);
-	strbuf_addbuf(&msg, &merge_msg);
 	if (squash)
 		BUG("the control must not reach here under --squash");
 	if (0 < option_edit) {
-		strbuf_addch(&msg, '\n');
+		strbuf_addch(oc->merge_msg, '\n');
 		if (cleanup_mode == COMMIT_MSG_CLEANUP_SCISSORS) {
-			wt_status_append_cut_line(&msg);
-			strbuf_commented_addf(&msg, "\n");
+			wt_status_append_cut_line(oc->merge_msg);
+			strbuf_commented_addf(oc->merge_msg, "\n");
 		}
-		strbuf_commented_addf(&msg, _(merge_editor_comment));
+		strbuf_commented_addf(oc->merge_msg, _(merge_editor_comment));
 		if (cleanup_mode == COMMIT_MSG_CLEANUP_SCISSORS)
-			strbuf_commented_addf(&msg, _(scissors_editor_comment));
+			strbuf_commented_addf(oc->merge_msg, _(scissors_editor_comment));
 		else
-			strbuf_commented_addf(&msg,
+			strbuf_commented_addf(oc->merge_msg,
 				_(no_scissors_editor_comment), comment_line_char);
 	}
 	if (signoff)
-		append_signoff(&msg, ignore_non_trailer(msg.buf, msg.len), 0);
-	write_merge_heads(remoteheads);
-	write_file_buf(git_path_merge_msg(the_repository), msg.buf, msg.len);
+		append_signoff(oc->merge_msg, ignore_non_trailer(oc->merge_msg->buf, oc->merge_msg->len), 0);
 	if (run_commit_hook(0 < option_edit, get_index_file(), NULL,
 			    "prepare-commit-msg",
 			    git_path_merge_msg(the_repository), "merge", NULL))
-		abort_commit(remoteheads, NULL);
+		postpone_commit(oc, NULL);
 	if (0 < option_edit) {
 		if (launch_editor(git_path_merge_msg(the_repository), NULL, NULL))
-			abort_commit(remoteheads, NULL);
+			postpone_commit(oc, NULL);
 	}
 
 	if (!no_verify && run_commit_hook(0 < option_edit, get_index_file(),
 					  NULL, "commit-msg",
 					  git_path_merge_msg(the_repository), NULL))
-		abort_commit(remoteheads, NULL);
+		postpone_commit(oc, NULL);
 
-	read_merge_msg(&msg);
-	cleanup_message(&msg, cleanup_mode, 0);
-	if (!msg.len)
-		abort_commit(remoteheads, _("Empty commit message."));
-	strbuf_release(&merge_msg);
-	strbuf_addbuf(&merge_msg, &msg);
-	strbuf_release(&msg);
+	read_merge_msg(oc->merge_msg);
+	cleanup_message(oc->merge_msg, cleanup_mode, 0);
+	if (!oc->merge_msg->len)
+		postpone_commit(oc, _("Empty commit message."));
+	return replaced_heads;
 }
 
-static int merge_trivial(struct commit *head, struct commit_list *remoteheads)
+static enum ll_merge_result merge_trivial(struct merge_options_common *oc,
+	struct merge_xopts_common *xc,
+	struct commit *head, struct commit_list *remoteheads)
 {
-	struct object_id result_tree, result_commit;
-	struct commit_list *parents, **pptr = &parents;
+	struct commit_list *common;
+	enum ll_merge_result res;
 
-	if (refresh_and_write_cache(REFRESH_QUIET, SKIP_IF_UNCHANGED, 0) < 0)
-		return error(_("Unable to write index."));
+	if (!remoteheads->next)
+		common = get_merge_bases(head, remoteheads->item);
+	else {
+		struct commit_list *list = remoteheads;
+		commit_list_insert(head, &list);
+		common = get_octopus_merge_bases(list);
+		free(list);
+	}
 
-	write_tree_trivial(&result_tree);
-	printf(_("Wonderful.\n"));
-	pptr = commit_list_append(head, pptr);
-	pptr = commit_list_append(remoteheads->item, pptr);
-	prepare_to_commit(remoteheads);
-	if (commit_tree(merge_msg.buf, merge_msg.len, &result_tree, parents,
-			&result_commit, NULL, sign_commit))
-		die(_("failed to write commit object"));
-	finish(head, remoteheads, &result_commit, "In-index merge");
-	remove_merge_branch_state(the_repository);
-	return 0;
+	if(common) {
+		if (common->item != head || oc->fast_forward == FF_NO) {
+			int r = read_tree_trivial(&common->item->object.oid, &head->object.oid, &remoteheads->item->object.oid);
+			if (!r) {
+				printf(_("Wonderful.\n"));
+				return LL_MERGE_OK;
+			}
+			res = LL_MERGE_CONFLICTS_UNRESOLVED;
+		} else {
+			free_commit_list(common);
+			res = LL_MERGE_EINVAL; /* refuse to do trivial if FF is possible */
+		}
+	} else
+		res = LL_MERGE_UNRELATED;
+
+	printf(_("Nope.\n"));
+	return res;
 }
 
-static int finish_automerge(struct commit *head,
+static int finish_automerge(const struct merge_options_common *oc,
+				const struct merge_xopts_common *xc,
+				struct commit *head,
 			    int head_subsumed,
-			    struct commit_list *common,
 			    struct commit_list *remoteheads,
+			    struct commit_list *bases,
 			    struct object_id *result_tree,
-			    const char *wt_strategy)
+			    const struct strategy *wt_strategy)
 {
-	struct commit_list *parents = NULL;
+	struct commit_list *parents = NULL, *replaced_heads;
 	struct strbuf buf = STRBUF_INIT;
 	struct object_id result_commit;
 
+	/* We are going to make a new commit. */
+	git_committer_info(IDENT_STRICT);
+
 	write_tree_trivial(result_tree);
-	free_commit_list(common);
 	parents = remoteheads;
+	replaced_heads = prepare_to_commit(oc, xc, parents, bases);
 	if (!head_subsumed || fast_forward == FF_NO)
-		commit_list_insert(head, &parents);
-	prepare_to_commit(remoteheads);
-	if (commit_tree(merge_msg.buf, merge_msg.len, result_tree, parents,
+		commit_list_insert(head, &replaced_heads);
+	if (commit_tree(merge_msg.buf, merge_msg.len, result_tree, replaced_heads,
 			&result_commit, NULL, sign_commit))
 		die(_("failed to write commit object"));
-	strbuf_addf(&buf, "Merge made by the '%s' strategy.", wt_strategy);
+	strbuf_addf(&buf, "Merge made by the '%s' strategy.", wt_strategy->name);
 	finish(head, remoteheads, &result_commit, buf.buf);
 	strbuf_release(&buf);
 	remove_merge_branch_state(the_repository);
+	free_commit_list(parents);
 	return 0;
-}
-
-static int suggest_conflicts(void)
-{
-	const char *filename;
-	FILE *fp;
-	struct strbuf msgbuf = STRBUF_INIT;
-
-	filename = git_path_merge_msg(the_repository);
-	fp = xfopen(filename, "a");
-
-	/*
-	 * We can't use cleanup_mode because if we're not using the editor,
-	 * get_cleanup_mode will return COMMIT_MSG_CLEANUP_SPACE instead, even
-	 * though the message is meant to be processed later by git-commit.
-	 * Thus, we will get the cleanup mode which is returned when we _are_
-	 * using an editor.
-	 */
-	append_conflicts_hint(&the_index, &msgbuf,
-			      get_cleanup_mode(cleanup_arg, 1));
-	fputs(msgbuf.buf, fp);
-	strbuf_release(&msgbuf);
-	fclose(fp);
-	repo_rerere(the_repository, allow_rerere_auto);
-	printf(_("Automatic merge failed; "
-			"fix conflicts and then commit the result.\n"));
-	return 1;
 }
 
 static int evaluate_result(void)
@@ -1029,41 +1058,6 @@ static int setup_with_upstream(const char ***argv)
 	return i;
 }
 
-static void write_merge_heads(struct commit_list *remoteheads)
-{
-	struct commit_list *j;
-	struct strbuf buf = STRBUF_INIT;
-
-	for (j = remoteheads; j; j = j->next) {
-		struct object_id *oid;
-		struct commit *c = j->item;
-		struct merge_remote_desc *desc;
-
-		desc = merge_remote_util(c);
-		if (desc && desc->obj) {
-			oid = &desc->obj->oid;
-		} else {
-			oid = &c->object.oid;
-		}
-		strbuf_addf(&buf, "%s\n", oid_to_hex(oid));
-	}
-	write_file_buf(git_path_merge_head(the_repository), buf.buf, buf.len);
-
-	strbuf_reset(&buf);
-	if (fast_forward == FF_NO)
-		strbuf_addstr(&buf, "no-ff");
-	write_file_buf(git_path_merge_mode(the_repository), buf.buf, buf.len);
-	strbuf_release(&buf);
-}
-
-static void write_merge_state(struct commit_list *remoteheads)
-{
-	write_merge_heads(remoteheads);
-	strbuf_addch(&merge_msg, '\n');
-	write_file_buf(git_path_merge_msg(the_repository), merge_msg.buf,
-		       merge_msg.len);
-}
-
 static int default_edit_option(void)
 {
 	static const char name[] = "GIT_MERGE_AUTOEDIT";
@@ -1107,7 +1101,6 @@ static struct commit_list *reduce_parents(struct commit *head_commit,
 
 	/* Find what parents to record by checking independent ones. */
 	parents = reduce_heads(remoteheads);
-	free_commit_list(remoteheads);
 
 	remoteheads = NULL;
 	remotes = &remoteheads;
@@ -1132,8 +1125,6 @@ static void prepare_merge_message(struct strbuf *merge_names, struct strbuf *mer
 	opts.into_name = into_name;
 
 	fmt_merge_msg(merge_names, merge_msg, &opts);
-	if (merge_msg->len)
-		strbuf_setlen(merge_msg, merge_msg->len - 1);
 }
 
 static void handle_fetch_head(struct commit_list **remotes, struct strbuf *merge_names)
@@ -1189,7 +1180,9 @@ static void handle_fetch_head(struct commit_list **remotes, struct strbuf *merge
 		strbuf_release(&fetch_head_file);
 }
 
-static struct commit_list *collect_parents(struct commit *head_commit,
+static struct commit_list *collect_parents(
+					   struct merge_options_common *oc,
+					   struct commit *head_commit,
 					   int *head_subsumed,
 					   int argc, const char **argv,
 					   struct strbuf *merge_msg)
@@ -1199,7 +1192,7 @@ static struct commit_list *collect_parents(struct commit *head_commit,
 	struct commit_list **remotes = &remoteheads;
 	struct strbuf merge_names = STRBUF_INIT, *autogen = NULL;
 
-	if (merge_msg && (!have_message || shortlog_len))
+	if (merge_msg && !squash && (!have_message || shortlog_len))
 		autogen = &merge_names;
 
 	if (head_commit)
@@ -1274,13 +1267,15 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 	struct object_id result_tree, stash, head_oid;
 	struct commit *head_commit;
 	struct strbuf buf = STRBUF_INIT;
-	int i, ret = 0, head_subsumed;
-	int best_cnt = -1, merge_was_ok = 0, automerge_was_ok = 0;
-	struct commit_list *common = NULL;
-	const char *best_strategy = NULL, *wt_strategy = NULL;
+	int i, ret = -1, head_subsumed;
+	enum ll_merge_result best_ms = LL_MERGE_EINVAL;
+	int best_cnt = -1;
+	const struct strategy *best_strategy = NULL, *wt_strategy = NULL;
 	struct commit_list *remoteheads = NULL, *p;
+	struct commit_list **additional_remoteheads = NULL;
 	void *branch_to_free;
 	int orig_argc = argc;
+	struct commit_list *bases = NULL;
 
 	if (argc == 2 && !strcmp(argv[1], "-h"))
 		usage_with_options(builtin_merge_usage, builtin_merge_options);
@@ -1296,15 +1291,11 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 	if (branch)
 		skip_prefix(branch, "refs/heads/", &branch);
 
-	if (!pull_twohead) {
-		char *default_strategy = getenv("GIT_TEST_MERGE_ALGORITHM");
-		if (default_strategy && !strcmp(default_strategy, "ort"))
-			pull_twohead = "ort";
-	}
-
 	init_diff_ui_defaults();
 	git_config(git_merge_config, NULL);
 
+	/* prepare_commit_graph */
+	has_commit_graph = corrected_commit_dates_enabled(the_repository);
 	if (!branch || is_null_oid(&head_oid))
 		head_commit = NULL;
 	else
@@ -1353,6 +1344,7 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 				      builtin_merge_options);
 
 		remove_merge_branch_state(the_repository);
+		ret = 0;
 		goto done;
 	}
 
@@ -1432,6 +1424,21 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 		usage_with_options(builtin_merge_usage,
 			builtin_merge_options);
 
+	struct merge_options_common oc = {
+		.missing_objects = OID_ARRAY_INIT,
+	};
+	oc.repo = the_repository;
+	oc.overwrite_ignore = overwrite_ignore;
+	oc.allow_unrelated_histories = allow_unrelated_histories;
+	oc.option_commit = option_commit;
+	oc.fast_forward = fast_forward;
+	oc.show_progress = show_progress;
+	oc.xopts_nr = xopts_nr;
+	oc.xopts = xopts;
+	oc.head_label = "HEAD";
+	oc.merge_msg = &merge_msg;
+	merge_options_common_config(&oc);
+
 	if (!head_commit) {
 		/*
 		 * If the merged head is a valid one there is no reason
@@ -1444,7 +1451,7 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 		if (fast_forward == FF_NO)
 			die(_("Non-fast-forward commit does not make sense into "
 			    "an empty head"));
-		remoteheads = collect_parents(head_commit, &head_subsumed,
+		remoteheads = collect_parents(&oc, head_commit, &head_subsumed,
 					      argc, argv, NULL);
 		if (!remoteheads)
 			die(_("%s - not something we can merge"), argv[0]);
@@ -1459,6 +1466,7 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 		read_empty(remote_head_oid, 0);
 		update_ref("initial pull", "HEAD", remote_head_oid, NULL, 0,
 			   UPDATE_REFS_DIE_ON_ERR);
+		ret = 0;
 		goto done;
 	}
 
@@ -1467,8 +1475,10 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 	 * the standard merge summary message to be appended
 	 * to the given message.
 	 */
-	remoteheads = collect_parents(head_commit, &head_subsumed,
+	trace2_region_enter("merge", "collect_parents", the_repository);
+	remoteheads = collect_parents(&oc, head_commit, &head_subsumed,
 				      argc, argv, &merge_msg);
+	trace2_region_leave("merge", "collect_parents", the_repository);
 
 	if (!head_commit || !argc)
 		usage_with_options(builtin_merge_usage,
@@ -1487,6 +1497,7 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 	setenv("GIT_REFLOG_ACTION", buf.buf, 0);
 	strbuf_reset(&buf);
 
+	/* The GITHEAD_* envars are only used for git-merge-octopus */
 	for (p = remoteheads; p; p = p->next) {
 		struct commit *commit = p->item;
 		strbuf_addf(&buf, "GITHEAD_%s",
@@ -1495,270 +1506,322 @@ int cmd_merge(int argc, const char **argv, const char *prefix)
 		strbuf_reset(&buf);
 		if (fast_forward != FF_ONLY && merging_a_throwaway_tag(commit))
 			fast_forward = FF_NO;
+		/* The merge strategy will append more heads, like guides,
+		 * if it uses them in the merge. It becomes an octopus merge.
+		 */
+		additional_remoteheads = &p->next;
 	}
 
-	if (!use_strategies && !pull_twohead &&
-	    remoteheads && !remoteheads->next) {
-		char *default_strategy = getenv("GIT_TEST_MERGE_ALGORITHM");
-		if (default_strategy)
-			append_strategy(get_strategy(default_strategy));
-	}
 	if (!use_strategies) {
 		if (!remoteheads)
-			; /* already up-to-date */
+			best_ms = LL_MERGE_UPTODATE; /* already up-to-date */
 		else if (!remoteheads->next)
 			add_strategies(pull_twohead, DEFAULT_TWOHEAD);
 		else
 			add_strategies(pull_octopus, DEFAULT_OCTOPUS);
 	}
 
-	for (i = 0; i < use_strategies_nr; i++) {
-		if (use_strategies[i]->attr & NO_FAST_FORWARD)
-			fast_forward = FF_NO;
-		if (use_strategies[i]->attr & NO_TRIVIAL)
-			allow_trivial = 0;
-	}
+	struct merge_xopts_common xc = {
+		.renormalize = 1,
+	};
 
-	if (!remoteheads)
-		; /* already up-to-date */
-	else if (!remoteheads->next)
-		common = get_merge_bases(head_commit, remoteheads->item);
-	else {
-		struct commit_list *list = remoteheads;
-		commit_list_insert(head_commit, &list);
-		common = get_octopus_merge_bases(list);
-		free(list);
-	}
-
-	update_ref("updating ORIG_HEAD", "ORIG_HEAD",
-		   &head_commit->object.oid, NULL, 0, UPDATE_REFS_DIE_ON_ERR);
-
-	if (remoteheads && !common) {
-		/* No common ancestors found. */
-		if (!allow_unrelated_histories)
-			die(_("refusing to merge unrelated histories"));
-		/* otherwise, we need a real merge. */
-	} else if (!remoteheads ||
-		 (!remoteheads->next && !common->next &&
-		  common->item == remoteheads->item)) {
-		/*
-		 * If head can reach all the merge then we are up to date.
-		 * but first the most common case of merging one remote.
-		 */
-		finish_up_to_date();
-		goto done;
-	} else if (fast_forward != FF_NO && !remoteheads->next &&
-			!common->next &&
-			oideq(&common->item->object.oid, &head_commit->object.oid)) {
-		/* Again the most common case of merging one remote. */
-		struct strbuf msg = STRBUF_INIT;
-		struct commit *commit;
-
-		if (verbosity >= 0) {
-			printf(_("Updating %s..%s\n"),
-			       find_unique_abbrev(&head_commit->object.oid,
-						  DEFAULT_ABBREV),
-			       find_unique_abbrev(&remoteheads->item->object.oid,
-						  DEFAULT_ABBREV));
+	if (use_strategies_nr) {
+		for (i = 0; i < use_strategies_nr; i++) {
+			if (use_strategies[i]->attr & NO_FAST_FORWARD)
+				fast_forward = FF_NO;
 		}
-		strbuf_addstr(&msg, "Fast-forward");
-		if (have_message)
-			strbuf_addstr(&msg,
-				" (no commit created; -m option ignored)");
-		commit = remoteheads->item;
-		if (!commit) {
-			ret = 1;
-			goto done;
-		}
+
+		update_ref("updating ORIG_HEAD", "ORIG_HEAD",
+		&head_commit->object.oid, NULL, 0, UPDATE_REFS_DIE_ON_ERR);
 
 		if (autostash)
 			create_autostash(the_repository,
-					 git_path_merge_autostash(the_repository));
-		if (checkout_fast_forward(the_repository,
-					  &head_commit->object.oid,
-					  &commit->object.oid,
-					  overwrite_ignore)) {
-			apply_autostash(git_path_merge_autostash(the_repository));
-			ret = 1;
-			goto done;
-		}
+					git_path_merge_autostash(the_repository));
 
-		finish(head_commit, remoteheads, &commit->object.oid, msg.buf);
-		remove_merge_branch_state(the_repository);
-		strbuf_release(&msg);
-		goto done;
-	} else if (!remoteheads->next && common->next)
-		;
 		/*
-		 * We are not doing octopus and not fast-forward.  Need
-		 * a real merge.
-		 */
-	else if (!remoteheads->next && !common->next && option_commit) {
-		/*
-		 * We are not doing octopus, not fast-forward, and have
-		 * only one common.
-		 */
-		refresh_cache(REFRESH_QUIET);
-		if (allow_trivial && fast_forward != FF_ONLY) {
-			/* See if it is really trivial. */
-			git_committer_info(IDENT_STRICT);
-			printf(_("Trying really trivial in-index merge...\n"));
-			if (!read_tree_trivial(&common->item->object.oid,
-					       &head_commit->object.oid,
-					       &remoteheads->item->object.oid)) {
-				ret = merge_trivial(head_commit, remoteheads);
-				goto done;
-			}
-			printf(_("Nope.\n"));
-		}
-	} else {
-		/*
-		 * An octopus.  If we can reach all the remote we are up
-		 * to date.
-		 */
-		int up_to_date = 1;
-		struct commit_list *j;
-
-		for (j = remoteheads; j; j = j->next) {
-			struct commit_list *common_one;
-
+		* At this point, we need a real merge.  No matter what strategy
+		* we use, it would operate on the index, possibly affecting the
+		* working tree, and when resolved cleanly, have the desired
+		* tree in the index -- this means that the index must be in
+		* sync with the head commit.  The strategies are responsible
+		* to ensure this.
+		*/
+		if (use_strategies_nr == 1 ||
 			/*
-			 * Here we *have* to calculate the individual
-			 * merge_bases again, otherwise "git merge HEAD^
-			 * HEAD^^" would be missed.
-			 */
-			common_one = get_merge_bases(head_commit, j->item);
-			if (!oideq(&common_one->item->object.oid, &j->item->object.oid)) {
-				up_to_date = 0;
-				break;
+			* Stash away the local changes so that we can try more than one.
+			*/
+			save_state(&stash))
+			oidclr(&stash);
+
+		for (i = 0; i < use_strategies_nr && best_ms >= LL_MERGE_CONFLICTS_UNRESOLVED; i++) {
+			enum ll_merge_result ms;
+			if (i & (ms < LL_MERGE_EINVAL)) {
+				printf(_("Rewinding the tree to pristine...\n"));
+				restore_state(&head_commit->object.oid, &stash);
 			}
-		}
-		if (up_to_date) {
-			finish_up_to_date();
-			goto done;
-		}
-	}
+			if (use_strategies_nr != 1)
+				printf(_("Trying merge strategy %s...\n"),
+					use_strategies[i]->name);
+			/*
+			* Remember which strategy left the state in the working
+			* tree.
+			*/
+			wt_strategy = use_strategies[i];
 
-	if (fast_forward == FF_ONLY)
-		die_ff_impossible();
+			oc.subtree_shift = !!(wt_strategy->attr & SUBTREE_MERGE);
+			oc.fast_forward = (wt_strategy->attr & NO_FAST_FORWARD) ? FF_NO : fast_forward;
+			free_commit_list(bases); bases = NULL;
+			ms = try_merge_strategy(wt_strategy, &oc, &xc,
+						remoteheads,
+						head_commit,
+						&bases);
 
-	if (autostash)
-		create_autostash(the_repository,
-				 git_path_merge_autostash(the_repository));
-
-	/* We are going to make a new commit. */
-	git_committer_info(IDENT_STRICT);
-
-	/*
-	 * At this point, we need a real merge.  No matter what strategy
-	 * we use, it would operate on the index, possibly affecting the
-	 * working tree, and when resolved cleanly, have the desired
-	 * tree in the index -- this means that the index must be in
-	 * sync with the head commit.  The strategies are responsible
-	 * to ensure this.
-	 */
-	if (use_strategies_nr == 1 ||
-	    /*
-	     * Stash away the local changes so that we can try more than one.
-	     */
-	    save_state(&stash))
-		oidclr(&stash);
-
-	for (i = 0; !merge_was_ok && i < use_strategies_nr; i++) {
-		int ret, cnt;
-		if (i) {
-			printf(_("Rewinding the tree to pristine...\n"));
-			restore_state(&head_commit->object.oid, &stash);
-		}
-		if (use_strategies_nr != 1)
-			printf(_("Trying merge strategy %s...\n"),
-				use_strategies[i]->name);
-		/*
-		 * Remember which strategy left the state in the working
-		 * tree.
-		 */
-		wt_strategy = use_strategies[i]->name;
-
-		ret = try_merge_strategy(use_strategies[i]->name,
-					 common, remoteheads,
-					 head_commit);
-		/*
-		 * The backend exits with 1 when conflicts are
-		 * left to be resolved, with 2 when it does not
-		 * handle the given merge at all.
-		 */
-		if (ret < 2) {
-			if (!ret) {
-				if (option_commit) {
-					/* Automerge succeeded. */
-					automerge_was_ok = 1;
-					break;
+			if (ms < best_ms) best_ms = ms;
+			if (ms < LL_MERGE_EINVAL) {
+				int cnt = (use_strategies_nr > 1) ? evaluate_result() : 0;
+				if (best_cnt <= 0 || cnt <= best_cnt) {
+					best_strategy = wt_strategy;
+					best_cnt = cnt;
 				}
-				merge_was_ok = 1;
-			}
-			cnt = (use_strategies_nr > 1) ? evaluate_result() : 0;
-			if (best_cnt <= 0 || cnt <= best_cnt) {
-				best_strategy = use_strategies[i]->name;
-				best_cnt = cnt;
 			}
 		}
 	}
 
 	/*
-	 * If we have a resulting tree, that means the strategy module
-	 * auto resolved the merge cleanly.
+	 * Report to the user; ret is set here where known, deferred
+	 * if it depends on a later step like applying stash
 	 */
-	if (automerge_was_ok) {
-		ret = finish_automerge(head_commit, head_subsumed,
-				       common, remoteheads,
-				       &result_tree, wt_strategy);
-		goto done;
-	}
+	switch (best_ms) {
+		case LL_MERGE_ERROR:
+			exit(128);
+			break;
+		case LL_MERGE_UPTODATE: /* Already up to date */
+			finish_up_to_date();
+		case LL_MERGE_OK_EXTERNAL: /* Done by external command. say nothing. */
+			ret = 0;
+			break;
+		case LL_MERGE_OK_FF: /* Fast forward */
+			{
+				struct strbuf msg = STRBUF_INIT;
+				strbuf_addf(&msg, "Fast-forward%s",
+					have_message ? " (no commit created; -m option ignored)" : "");
 
-	/*
-	 * Pick the result from the best strategy and have the user fix
-	 * it up.
-	 */
-	if (!best_strategy) {
-		restore_state(&head_commit->object.oid, &stash);
-		if (use_strategies_nr > 1)
+				finish(head_commit, remoteheads, &remoteheads->item->object.oid,
+					msg.buf);
+				remove_merge_branch_state(the_repository);
+				strbuf_release(&msg);
+			}
+			ret = 0;
+		break;
+		case LL_MERGE_OK:
+			/* Clean solve, or guide used */
+			if (!option_commit) {
+				fprintf(stderr, _("Automatic merge went well; "
+					"stopped before committing as requested\n"));
+				ret = 0;
+			}
+			break;
+
+		case LL_MERGE_UNSUPPORTED:
+			/* Some of the merge can only be merged manually (eg. symlink vs
+			 * file, or binary files)
+			 * The difference to UNRESOLVED is that there is no conflicted file
+			 * with UNSUPPORTED
+			 */
+		case LL_MERGE_CONFLICTS_UNRESOLVED:
+			/* Cannot be merged, eg, unsolved D/F conflict */
+//			break;
+			if (best_strategy != wt_strategy) {
+				/* Best strategy was found, has conflicts not in tree, need to
+				 * redo */
+				printf(_("Rewinding the tree to pristine...\n"));
+				restore_state(&head_commit->object.oid, &stash);
+				printf(_("Using the %s strategy to prepare resolving by hand.\n"),
+					best_strategy->name);
+				free_commit_list(bases); bases = NULL;
+				try_merge_strategy(best_strategy, &oc, &xc, remoteheads,
+						head_commit, &bases);
+			}
+			printf(_("Automatic merge failed; "
+					"fix conflicts and then commit the result.\n"));
+			ret = 1;
+			break;
+
+		case LL_MERGE_CANT_FASTFORWARD:
+			fprintf(stderr,	"fatal: %s\n", _("Not possible to fast-forward, aborting."));
+			ret = 1;
+			break;
+
+		case LL_MERGE_UNRELATED:
 			fprintf(stderr,
-				_("No merge strategy handled the merge.\n"));
-		else
-			fprintf(stderr, _("Merge with strategy %s failed.\n"),
-				use_strategies[0]->name);
-		apply_autostash(git_path_merge_autostash(the_repository));
-		ret = 2;
-		goto done;
-	} else if (best_strategy == wt_strategy)
-		; /* We already have its result in the working tree. */
-	else {
-		printf(_("Rewinding the tree to pristine...\n"));
-		restore_state(&head_commit->object.oid, &stash);
-		printf(_("Using the %s strategy to prepare resolving by hand.\n"),
-			best_strategy);
-		try_merge_strategy(best_strategy, common, remoteheads,
-				   head_commit);
+				_("refusing to merge unrelated histories\n"));
+			ret = 1;
+			break;
+
+		case LL_MERGE_REQUIRES_INDEX_V5:
+				fprintf(stderr, "%s\n",
+					_("Index v5+ required (GIT_INDEX_VERSION, index.version)"));
+				ret = 1;
+			break;
+		case LL_MERGE_EINVAL:
+			/* No strategy can handle the merge, eg. an octopus might work,
+			 * but the list of allowed strategies does not include one.
+			 * All of the allowed strategies are round holes not fitting the
+			 * square peg request.
+			 */
+			ret = 1;
+			if (use_strategies_nr > 1)
+				fprintf(stderr,
+					_("No merge strategy handled the merge.\n"));
+			else if (use_strategies_nr)
+				fprintf(stderr, _("Merge with strategy %s failed.\n"),
+					use_strategies[0]->name);
+			break;
+		case LL_MERGE_EEXIST:
+			ret = 1;
+			break;
 	}
 
+	/* document/rerere conflicts */
+	switch (best_ms) {
+		case LL_MERGE_UNSUPPORTED:
+		case LL_MERGE_CONFLICTS_UNRESOLVED:
+			repo_rerere(the_repository, allow_rerere_auto);
+			ret = 1;
+			break;
+		default: break;
+	}
+
+	/* Auto-commit as needed */
+	switch (best_ms) {
+		case LL_MERGE_OK:
+			if (!option_commit) break;
+			ret = finish_automerge(&oc, &xc,
+			head_commit, head_subsumed,
+					remoteheads, bases,
+					&result_tree, wt_strategy);
+			remoteheads = NULL;
+		case LL_MERGE_OK_EXTERNAL:
+		default:
+			break;
+	}
+
+	/* Restore stash if necessary */
+	switch (best_ms) {
+		case LL_MERGE_OK:
+			if (!option_commit) break;
+		case LL_MERGE_OK_FF:
+		case LL_MERGE_CANT_FASTFORWARD:
+		case LL_MERGE_UNRELATED:
+		case LL_MERGE_REQUIRES_INDEX_V5:
+		case LL_MERGE_EINVAL:
+		case LL_MERGE_EEXIST:
+			restore_state(&head_commit->object.oid, &stash);
+			apply_autostash(git_path_merge_autostash(the_repository));
+			break;
+		case LL_MERGE_UNSUPPORTED:
+		case LL_MERGE_CONFLICTS_UNRESOLVED:
+		case LL_MERGE_OK_EXTERNAL:
+		case LL_MERGE_UPTODATE:
+			break;
+		case LL_MERGE_ERROR:
+			break;
+	}
+
+	/* Finish with squash or leave unfinished state */
 	if (squash) {
-		finish(head_commit, remoteheads, NULL, NULL);
-
-		git_test_write_commit_graph_or_die();
-	} else
-		write_merge_state(remoteheads);
-
-	if (merge_was_ok)
-		fprintf(stderr, _("Automatic merge went well; "
-			"stopped before committing as requested\n"));
+		switch (best_ms) {
+			case LL_MERGE_OK:
+				if (option_commit) break;
+			default:
+				break;
+		}
+	}
 	else
-		ret = suggest_conflicts();
+		/* Auto-commit as needed */
+		switch (best_ms) {
+			case LL_MERGE_OK:
+				if (!option_commit) break;
+				ret = finish_automerge(&oc, &xc,
+						head_commit, head_subsumed,
+						remoteheads, bases,
+						&result_tree, wt_strategy);
+				remoteheads = NULL;
+			default:
+				break;
+			case LL_MERGE_EEXIST:
+			case LL_MERGE_EINVAL:
+			case LL_MERGE_UNRELATED:
+				apply_autostash(git_path_merge_autostash(the_repository));
+				break;
+		}
+
+	/* document what guides were used, if any */
+	switch (best_ms) {
+		case LL_MERGE_CONFLICTS_UNRESOLVED:
+			/*
+			* We can't use cleanup_mode because if we're not using the editor,
+			* get_cleanup_mode will return COMMIT_MSG_CLEANUP_SPACE instead, even
+			* though the message is meant to be processed later by git-commit.
+			* Thus, we will get the cleanup mode which is returned when we _are_
+			* using an editor.
+			*/
+			{
+				enum commit_msg_cleanup_mode cm = get_cleanup_mode(cleanup_arg, 1);
+			if (cm == COMMIT_MSG_CLEANUP_SCISSORS || cm == COMMIT_MSG_CLEANUP_ALL)
+				strbuf_addch(&merge_msg, '\n');
+//			append_conflicts_hint(&the_index, &merge_msg, cm);
+
+				append_conflicts_hint(&the_index, &merge_msg, cm);
+			}
+			break;
+		default: break;
+	}
+
+	/* Finish with squash state */
+	if (squash)
+		switch (best_ms) {
+			case LL_MERGE_OK_FF:
+			case LL_MERGE_OK_EXTERNAL:
+			case LL_MERGE_OK:
+			case LL_MERGE_CONFLICTS_UNRESOLVED:
+				git_test_write_commit_graph_or_die();
+				write_file_buf(git_path_squash_msg(the_repository),
+						merge_msg.buf, merge_msg.len);
+				break;
+			default:
+				break;
+		}
+	else
+		/* Leave unfinished state */
+		switch (best_ms) {
+			case LL_MERGE_OK_FF:
+			case LL_MERGE_OK_EXTERNAL:
+			case LL_MERGE_EEXIST:
+			case LL_MERGE_UPTODATE:
+				break;
+			case LL_MERGE_OK:
+				if (option_commit) break;
+			default:
+			{
+				struct commit_list *replaced_heads;
+				strbuf_addch(&merge_msg, '\n');
+				replaced_heads = write_merge_heads(&oc, &xc, remoteheads);
+				write_file_buf(git_path_merge_msg(the_repository),
+						merge_msg.buf, merge_msg.len);
+				free_commit_list(replaced_heads);
+			}
+			case LL_MERGE_UNRELATED:
+			case LL_MERGE_EINVAL:
+			case LL_MERGE_ERROR:
+			case LL_MERGE_REQUIRES_INDEX_V5:
+			case LL_MERGE_CANT_FASTFORWARD:
+				break;
+		}
 
 done:
-	if (!automerge_was_ok) {
-		free_commit_list(common);
-		free_commit_list(remoteheads);
-	}
+	free_commit_list(remoteheads);
+	free_commit_list(bases);
 	strbuf_release(&buf);
 	free(branch_to_free);
 	return ret;

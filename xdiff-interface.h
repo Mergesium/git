@@ -45,13 +45,36 @@ int xdi_diff_outf(mmfile_t *mf1, mmfile_t *mf2,
 		  void *consume_callback_data,
 		  xpparam_t const *xpp, xdemitconf_t const *xecfg);
 int read_mmfile(mmfile_t *ptr, const char *filename);
-void read_mmblob(mmfile_t *ptr, const struct object_id *oid);
+
+/*
+ * The deprecated version of read_mmblob assumes that a null_oid is the same
+ * as blob with size 0; This is not correct. The blob
+ * e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 is the blob with size 0. null_oid
+ * is used in various places as a placeholder for an absent file.
+ * The existing ort and recursive strategies implement the behaviour where
+ * an absent file is the same as an empty file; In order to maintain their
+ * legacy behaviour, the _deprecated function implements this assumption.
+ * This legacy behaviour cuts down on (legitimate) conflicts, where
+ * a file is added in two different branches with different content, and
+ * one side is an empty file, assuming implicitly that the non-empty file
+ * is the correct conflict resolution.
+ *
+ * New strategies should use the read_mmblob() function, which treats
+ * an absent file as "UNMERGEABLE" and an empty file as a 0-sized blob.
+ * This results in conflicts being (correctly) recognized, and no
+ * assumption being made about conflict resolution.
+ */
+void read_mmblob_deprecated(mmfile_t *ptr, const struct object_id *oid);
 int buffer_is_binary(const char *ptr, unsigned long size);
 
 void xdiff_set_find_func(xdemitconf_t *xecfg, const char *line, int cflags);
 void xdiff_clear_find_func(xdemitconf_t *xecfg);
 int git_xmerge_config(const char *var, const char *value, void *cb);
 extern int git_xmerge_style;
+
+static inline void free_mmfile(mmfile_t *f) {
+	free(f->ptr);
+}
 
 /*
  * Compare the strings l1 with l2 which are of size s1 and s2 respectively.

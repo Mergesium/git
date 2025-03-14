@@ -6,6 +6,58 @@ backend 'merge strategies' to be chosen with `-s` option.  Some strategies
 can also take their own options, which can be passed by giving `-X<option>`
 arguments to `git merge` and/or `git pull`.
 
+guided::
+	Where the same conflict has been previously resolved and merged, and
+	it that solution can be applied cleanly to the current merge, it is
+	reused. The conflict is "the same" if the versions being merged are
+	descendants of the same merge base as the versions involved in the
+	other merge. It's not enough that the current conflict be similar or
+	identical in content to the previously resolved conflict. The ancestry
+	must match too, ie, the current conflict must descend from the same
+	merge base to be considered "same conflict". If a previous solution
+	does not apply cleanly or completely, it is judged not applicable. In
+	in this case, the files are left unresolved with conflict markers in
+	the worktree. This mode also detects semantic conflicts, and applies
+	semantic resolutions (ie, modifications to non-conflicting areas of
+	the content, just as they had been made in the guide merge).
+	When conflicting merges are resolved and committed, four local refs are
+	created to track this merge as a potential guide for future merges:
+	the merge base, left-side and right-side commits where the conflict was
+	most recently modified, and the completed merge
+	(refs/conflict/[merge base]/[conflict num]/{base,A,B,textual/semantic})
+	The local refs not only help the guided merge find potential future
+	solutions, but also decorates commits appropriately, tracking how they
+	are "special"
+
++
+The 'guided' strategy can take the following options, with the same meaning
+as the 'ort'/recursive options:
+
+ours;;
+	The conflicts which are in addition to those resolved by guide will be
+	resolved by favoring 'our' version. If there is no guide, all conflicts
+	are resolved by favoring 'our' version. If there is a guide, but does
+	not apply cleanly (ie, the shape of the guidance conflicts is not a
+	subset of the current conflicts), then all conflicts are left
+	unresolved.
+
+theirs;;
+	Same behaviour as `ours`, but using their changes where `ours` would
+	lead to our changes be used.
+
+ignore-space-change;;
+ignore-all-space;;
+ignore-space-at-eol;;
+ignore-cr-at-eol;;
+
+renormalize;;
+
+no-renormalize;;
+
+find-renames[=<n>];;
+
+subtree[=<path>];;
+
 ort::
 	This is the default merge strategy when pulling or merging one
 	branch.  This strategy can only resolve two heads using a
@@ -102,6 +154,9 @@ above) that are potentially useful with the 'recursive' strategy:
 
 patience;;
 	Deprecated synonym for `diff-algorithm=patience`.
+
+histogram;;
+	Deprecated synonym for `diff-algorithm=histogram`.
 
 diff-algorithm=[patience|minimal|histogram|myers];;
 	Use a different diff algorithm while merging, which can help
