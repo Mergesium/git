@@ -213,8 +213,11 @@ which case it outputs:
 detailed information on unmerged paths.
 
 For an unmerged path, instead of recording a single mode/SHA-1 pair,
-the index records up to three such pairs; one from tree O in stage
-1, A in stage 2, and B in stage 3.  This information can be used by
+the index records up to 63 such pairs; one from tree O in stage
+1, A in stage 2, and B in stage 3; the conflicted file with conflict
+markers at stage 7. Guided/6-way merges record the guide pair in
+stage 4, the guide's HEAD-side pair in stage 5, the guide's MERGE-side
+pair in stage 6. This information can be used by
 the user (or the porcelain) to see what should eventually be recorded at the
 path. (see linkgit:git-read-tree[1] for more information on state)
 

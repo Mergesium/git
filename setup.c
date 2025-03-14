@@ -193,7 +193,7 @@ static void NORETURN die_verify_filename(struct repository *r,
 	 * begins with a colon and is followed by a non-alnum; do not
 	 * let maybe_die_on_misspelt_object_name() even trigger.
 	 */
-	if (!(arg[0] == ':' && !isalnum(arg[1])))
+	if (!(arg[0] == ':' && !isalnum(arg[1]) && arg[1] != '-'))
 		maybe_die_on_misspelt_object_name(r, arg, prefix);
 
 	/* ... or fall back the most general message. */

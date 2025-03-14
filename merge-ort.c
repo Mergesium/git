@@ -4091,7 +4091,6 @@ static int checkout(struct merge_options *opt,
 	struct unpack_trees_options unpack_opts;
 
 	memset(&unpack_opts, 0, sizeof(unpack_opts));
-	unpack_opts.head_idx = -1;
 	unpack_opts.src_index = opt->repo->index;
 	unpack_opts.dst_index = opt->repo->index;
 
@@ -4230,6 +4229,7 @@ static int record_conflicted_index_entries(struct merge_options *opt)
 		}
 
 		for (i = MERGE_BASE; i <= MERGE_SIDE2; i++) {
+			struct cache_entry *ce;
 			struct version_info *vi;
 			if (!(ci->filemask & (1ul << i)))
 				continue;
@@ -4237,6 +4237,15 @@ static int record_conflicted_index_entries(struct merge_options *opt)
 			ce = make_cache_entry(index, vi->mode, &vi->oid,
 					      path, i+1, 0);
 			add_index_entry(index, ce, ADD_CACHE_JUST_APPEND);
+		}
+		if (index->version >= 5 && !ci->df_conflict) {
+			/* Add content-merged conflicted file as stage 7 */
+
+			struct cache_entry *unresolved = pos >= 0 ?
+				make_cache_entry(index,	ce->ce_mode, &ce->oid, path, CE_STAGE_CONFLICTED, 0) :
+				make_cache_entry(index,	ci->stages[0].mode, &ci->stages[0].oid, path, CE_STAGE_CONFLICTED, 0);
+
+			add_index_entry(index, unresolved, ADD_CACHE_JUST_APPEND);
 		}
 	}
 

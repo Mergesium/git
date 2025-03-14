@@ -79,6 +79,15 @@ test_expect_success 'setup 2' '
 	test_tick &&
 	git commit -m "side modifies a" &&
 	c2=$(git rev-parse --verify HEAD) &&
+	cat >expected-a-conflict <<-EOF &&
+		hello
+		<<<<<<< $c2
+		goodbye
+		=======
+		hello
+		>>>>>>> $c1
+	EOF
+	o63=$(git hash-object expected-a-conflict) &&
 	( git ls-tree -r HEAD && git ls-files -s ) >actual &&
 	(
 		echo "100644 blob $o2	a" &&
@@ -194,6 +203,15 @@ test_expect_success 'setup 5' '
 	test_tick &&
 	git commit -m "remove removes b and modifies a" &&
 	c5=$(git rev-parse --verify HEAD) &&
+	cat >expected-a-conflict <<-EOF &&
+		<<<<<<< $c1
+		hello
+		hello
+		=======
+		remove-conflict
+		>>>>>>> $c5
+	EOF
+	o7=$(git hash-object expected-a-conflict) &&
 	( git ls-tree -r HEAD && git ls-files -s ) >actual &&
 	(
 		echo "100644 blob $o5	a" &&
@@ -293,6 +311,7 @@ test_expect_success 'merge-recursive result' '
 		echo "100644 $o0 1	a" &&
 		echo "100644 $o2 2	a" &&
 		echo "100644 $o1 3	a" &&
+		echo "100644 $o63 63	a" &&
 		echo "100644 $o0 0	b" &&
 		echo "100644 $o0 0	c" &&
 		echo "100644 $o1 0	d/e"
@@ -332,6 +351,7 @@ test_expect_success 'merge-recursive remove conflict' '
 		echo "100644 $o0 1	a" &&
 		echo "100644 $o1 2	a" &&
 		echo "100644 $o5 3	a" &&
+		echo "100644 $o7 63	a" &&
 		echo "100644 $o0 0	c" &&
 		echo "100644 $o1 0	d/e"
 	) >expected &&

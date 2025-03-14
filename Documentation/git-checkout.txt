@@ -12,8 +12,8 @@ SYNOPSIS
 'git checkout' [-q] [-f] [-m] --detach [<branch>]
 'git checkout' [-q] [-f] [-m] [--detach] <commit>
 'git checkout' [-q] [-f] [-m] [[-b|-B|--orphan] <new-branch>] [<start-point>]
-'git checkout' [-f|--ours|--theirs|-m|--conflict=<style>] [<tree-ish>] [--] <pathspec>...
-'git checkout' [-f|--ours|--theirs|-m|--conflict=<style>] [<tree-ish>] --pathspec-from-file=<file> [--pathspec-file-nul]
+'git checkout' [-f|--ours|--theirs|--unmerged|-stage=<stage-num>|-m|--conflict=<style>] [<tree-ish>] [--] <pathspec>...
+'git checkout' [-f|--ours|--theirs|--unmerged|-stage=<stage-num>|-m|--conflict=<style>] [<tree-ish>] --pathspec-from-file=<file> [--pathspec-file-nul]
 'git checkout' (-p|--patch) [<tree-ish>] [--] [<pathspec>...]
 
 DESCRIPTION
@@ -79,8 +79,8 @@ be used to detach `HEAD` at the tip of the branch (`git checkout
 +
 Omitting `<branch>` detaches `HEAD` at the tip of the current branch.
 
-'git checkout' [-f|--ours|--theirs|-m|--conflict=<style>] [<tree-ish>] [--] <pathspec>...::
-'git checkout' [-f|--ours|--theirs|-m|--conflict=<style>] [<tree-ish>] --pathspec-from-file=<file> [--pathspec-file-nul]::
+'git checkout' [-f|--ours|--theirs|--unmerged|-stage=<stage-num>|-m|--conflict=<style>] [<tree-ish>] [--] <pathspec>...::
+'git checkout' [-f|--ours|--theirs|--unmerged|-stage=<stage-num>|-m|--conflict=<style>] [<tree-ish>] --pathspec-from-file=<file> [--pathspec-file-nul]::
 
 	Overwrite the contents of the files that match the pathspec.
 	When the `<tree-ish>` (most often a commit) is not given,
@@ -93,8 +93,14 @@ By default, if you try to check out such an entry from the index, the
 checkout operation will fail and nothing will be checked out.
 Using `-f` will ignore these unmerged entries.  The contents from a
 specific side of the merge can be checked out of the index by
-using `--ours` or `--theirs`.  With `-m`, changes made to the working tree
+using `--ours`, `--theirs` `--unmerged` or `--stage=<stage-num>`.
+With `-m`, changes made to the working tree
 file can be discarded to re-create the original conflicted merge result.
+With `--unmerged`, the original merge result, including the original
+conflict markers, can be checked out. This is the same as `--stage=63`,
+and requires the index to be version 5 or higher. With `--stage=<stage-num>`,
+any of the stages present in the index can be checked out. `--ours` is
+the same as `--stage=2`, and `--theirs` is a shortcut for `--stage=3`.
 
 'git checkout' (-p|--patch) [<tree-ish>] [--] [<pathspec>...]::
 	This is similar to the previous mode, but lets you use the
@@ -144,6 +150,18 @@ the canonical history, you need to view the history from the remote
 as `ours` (i.e. "our shared canonical history"), while what you did
 on your side branch as `theirs` (i.e. "one contributor's work on top
 of it").
+
+--unmerged::
+	Checks out the conflicted version of the path from the index,
+	including the original conflict markers. This can be used to undo
+	local edits to a conflicted file without re-merging the file.
+
+-n::
+--stage=<stage-num>::
+	When checking out paths from the index, check out the specified
+	stage. There are up to 63 stages, and the special stage '-1'
+	is a forward-compatible alias for the unmerged/conflicted stage,
+	ie, stage #63
 
 -b <new-branch>::
 	Create a new branch named `<new-branch>` and start it at

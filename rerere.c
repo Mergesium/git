@@ -964,13 +964,13 @@ static int handle_cache(struct index_state *istate,
 		if (ce_namelen(ce) != len || memcmp(ce->name, path, len))
 			break;
 		i = ce_stage(ce) - 1;
-		if (!mmfile[i].ptr) {
+		if (i < ARRAY_SIZE(mmfile) && !mmfile[i].ptr) {
 			mmfile[i].ptr = read_object_file(&ce->oid, &type,
 							 &size);
 			mmfile[i].size = size;
 		}
 	}
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < ARRAY_SIZE(mmfile); i++)
 		if (!mmfile[i].ptr && !mmfile[i].size)
 			mmfile[i].ptr = xstrdup("");
 
@@ -982,7 +982,7 @@ static int handle_cache(struct index_state *istate,
 		 &mmfile[1], "ours",
 		 &mmfile[2], "theirs",
 		 istate, NULL);
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < ARRAY_SIZE(mmfile); i++)
 		free(mmfile[i].ptr);
 
 	memset(&io, 0, sizeof(io));

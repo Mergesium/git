@@ -56,7 +56,6 @@ static int reset_index(const char *ref, const struct object_id *oid, int reset_t
 	int ret = -1;
 
 	memset(&opts, 0, sizeof(opts));
-	opts.head_idx = 1;
 	opts.src_index = &the_index;
 	opts.dst_index = &the_index;
 	opts.fn = oneway_merge;

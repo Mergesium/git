@@ -498,7 +498,7 @@ static void read_index_info(int nul_term_line)
 
 	getline_fn = nul_term_line ? strbuf_getline_nul : strbuf_getline_lf;
 	while (getline_fn(&buf, stdin) != EOF) {
-		char *ptr, *tab;
+		char *ptr, *tab, *space;
 		char *path_name;
 		struct object_id oid;
 		unsigned int mode;
@@ -532,14 +532,16 @@ static void read_index_info(int nul_term_line)
 		if (!tab || tab - ptr < hexsz + 1)
 			goto bad_line;
 
-		if (tab[-2] == ' ' && '0' <= tab[-1] && tab[-1] <= '3') {
-			stage = tab[-1] - '0';
+		for (space = ptr + hexsz ; *space && !isspace(*space); ++space);
+		stage = strtoul(space, &ptr, 10);
+		if (!errno && *ptr == '\t' && stage < CE_INDEX_MAXSTAGES && stage>=0) {
 			ptr = tab + 1; /* point at the head of path */
-			tab = tab - 2; /* point at tail of sha1 */
+			tab = space; /* point at tail of sha1 */
 		}
 		else {
 			stage = 0;
 			ptr = tab + 1; /* point at the head of path */
+			tab = space; /* point at tail of sha1 */
 		}
 
 		if (get_oid_hex(tab - hexsz, &oid) ||

@@ -6,6 +6,7 @@
  */
 #define USE_THE_INDEX_COMPATIBILITY_MACROS
 #include "builtin.h"
+#include "cache.h"
 #include "config.h"
 #include "dir.h"
 #include "lockfile.h"
@@ -15,12 +16,12 @@
 #include "entry.h"
 #include "parallel-checkout.h"
 
-#define CHECKOUT_ALL 4
+#define CHECKOUT_ALL CE_INDEX_MAXSTAGES
 static int nul_term_line;
 static int checkout_stage; /* default to checkout stage0 */
 static int ignore_skip_worktree; /* default to 0 */
 static int to_tempfile;
-static char topath[4][TEMPORARY_FILENAME_LENGTH + 1];
+static char topath[CE_INDEX_MAXSTAGES][TEMPORARY_FILENAME_LENGTH + 1];
 
 static struct checkout state = CHECKOUT_INIT;
 
@@ -30,14 +31,14 @@ static void write_tempfile_record(const char *name, const char *prefix)
 	int have_tempname = 0;
 
 	if (CHECKOUT_ALL == checkout_stage) {
-		for (i = 1; i < 4; i++)
+		for (i = 1; i < CE_INDEX_MAXSTAGES; i++)
 			if (topath[i][0]) {
 				have_tempname = 1;
 				break;
 			}
 
 		if (have_tempname) {
-			for (i = 1; i < 4; i++) {
+			for (i = 1; i < CE_INDEX_MAXSTAGES; i++) {
 				if (i > 1)
 					putchar(' ');
 				if (topath[i][0])
@@ -57,7 +58,7 @@ static void write_tempfile_record(const char *name, const char *prefix)
 					   nul_term_line ? '\0' : '\n');
 	}
 
-	for (i = 0; i < 4; i++) {
+	for (i = 0; i < CE_INDEX_MAXSTAGES; i++) {
 		topath[i][0] = 0;
 	}
 }
@@ -194,11 +195,15 @@ static int option_parse_stage(const struct option *opt,
 		to_tempfile = 1;
 		checkout_stage = CHECKOUT_ALL;
 	} else {
-		int ch = arg[0];
-		if ('1' <= ch && ch <= '3')
-			checkout_stage = arg[0] - '0';
-		else
-			die(_("stage should be between 1 and 3 or all"));
+		char *end = NULL;
+		errno = 0;
+		checkout_stage = strtoul(arg, &end, 10);
+		errno = 0;
+		if (errno || !end || *end || checkout_stage >= CE_INDEX_MAXSTAGES ||
+			!checkout_stage || checkout_stage<-1)
+			die(_("stage should be between 1 and %u or all or -1"), CE_INDEX_MAXSTAGES - 1);
+		else if (checkout_stage == -1)
+			checkout_stage = CE_STAGE_CONFLICTED;
 	}
 	return 0;
 }
@@ -234,7 +239,7 @@ int cmd_checkout_index(int argc, const char **argv, const char *prefix)
 			N_("write the content to temporary files")),
 		OPT_STRING(0, "prefix", &state.base_dir, N_("string"),
 			N_("when creating files, prepend <string>")),
-		OPT_CALLBACK_F(0, "stage", NULL, "(1|2|3|all)",
+		OPT_CALLBACK_F(0, "stage", NULL, "(1-63|all)",
 			N_("copy out the files from named stage"),
 			PARSE_OPT_NONEG, option_parse_stage),
 		OPT_END()

@@ -64,6 +64,7 @@ struct unpack_trees_options {
 		     verbose_update,
 		     aggressive,
 		     skip_unmerged,
+			 single_unmerged,
 		     initial_checkout,
 		     diff_index_cached,
 		     debug_unpack,
@@ -85,7 +86,6 @@ struct unpack_trees_options {
 	 */
 	struct string_list unpack_rejects[NB_UNPACK_TREES_WARNING_TYPES];
 
-	int head_idx;
 	int merge_size;
 
 	struct cache_entry *df_conflict_entry;
@@ -114,6 +114,20 @@ enum update_sparsity_result update_sparsity(struct unpack_trees_options *options
 
 int verify_uptodate(const struct cache_entry *ce,
 		    struct unpack_trees_options *o);
+
+int merge_result_entry(const struct cache_entry *ce,
+			const struct cache_entry *old,
+			struct unpack_trees_options *o,
+			int stage);
+static inline int merged_entry(const struct cache_entry *ce,
+			const struct cache_entry *old,
+			struct unpack_trees_options *o)
+{
+	return merge_result_entry(ce, old, o, 0);
+};
+int deleted_entry(const struct cache_entry *ce,
+			 const struct cache_entry *old,
+			 struct unpack_trees_options *o);
 
 int threeway_merge(const struct cache_entry * const *stages,
 		   struct unpack_trees_options *o);

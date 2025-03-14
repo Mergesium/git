@@ -60,6 +60,7 @@ test_setup_numerals () {
 		M numerals
 		M numerals
 		M numerals
+		M numerals
 		EOF
 
 		cat <<-EOF >expected-merge

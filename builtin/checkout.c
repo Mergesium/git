@@ -219,6 +219,26 @@ static int check_stages(unsigned stages, const struct cache_entry *ce, int pos)
 	return 0;
 }
 
+static int option_parse_s(const struct option *opt,
+		const char *arg, int unset)
+{
+	int *value = opt->value;
+	char *end;
+
+	if (unset) return 1;
+
+	errno = 0;
+	*value = strtol(arg, &end, 10);
+
+	if (errno || *end || *value < -1 || *value >= CE_INDEX_MAXSTAGES)
+		return error(_("option `%s' expects a between -1 and %i"),
+			opt->long_name, CE_INDEX_MAXSTAGES - 1);
+
+	if (*value == -1)
+		*value = CE_STAGE_CONFLICTED;
+	return 0;
+}
+
 static int checkout_stage(int stage, const struct cache_entry *ce, int pos,
 			  const struct checkout *state, int *nr_checkouts,
 			  int overlay_mode)
@@ -250,7 +270,7 @@ static int checkout_merged(int pos, const struct checkout *state,
 	int status;
 	struct object_id oid;
 	mmbuffer_t result_buf;
-	struct object_id threeway[3];
+	struct object_id threeway[CE_INDEX_MAXSTAGES-1];
 	unsigned mode = 0;
 	struct ll_merge_options ll_opts;
 	int renormalize = 0;
@@ -267,12 +287,13 @@ static int checkout_merged(int pos, const struct checkout *state,
 		pos++;
 		ce = active_cache[pos];
 	}
-	if (is_null_oid(&threeway[1]) || is_null_oid(&threeway[2]))
+	if (is_null_oid(&threeway[CE_STAGE_HEAD - 1]) ||
+		is_null_oid(&threeway[CE_STAGE_BRANCH - 1]))
 		return error(_("path '%s' does not have necessary versions"), path);
 
-	read_mmblob(&ancestor, &threeway[0]);
-	read_mmblob(&ours, &threeway[1]);
-	read_mmblob(&theirs, &threeway[2]);
+	read_mmblob(&ancestor, &threeway[CE_STAGE_ANCESTOR - 1]);
+	read_mmblob(&ours, &threeway[CE_STAGE_HEAD - 1]);
+	read_mmblob(&theirs, &threeway[CE_STAGE_BRANCH - 1]);
 
 	memset(&ll_opts, 0, sizeof(ll_opts));
 	git_config_get_bool("merge.renormalize", &renormalize);
@@ -306,7 +327,7 @@ static int checkout_merged(int pos, const struct checkout *state,
 	if (write_object_file(result_buf.ptr, result_buf.size, OBJ_BLOB, &oid))
 		die(_("Unable to add merge result for '%s'"), path);
 	free(result_buf.ptr);
-	ce = make_transient_cache_entry(mode, &oid, path, 2, ce_mem_pool);
+	ce = make_transient_cache_entry(mode, &oid, path, CE_STAGE_HEAD, ce_mem_pool);
 	if (!ce)
 		die(_("make_cache_entry failed for path '%s'"), path);
 	status = checkout_entry(ce, state, NULL, nr_checkouts);
@@ -489,8 +510,8 @@ static int checkout_paths(const struct checkout_opts *opts,
 
 	if (opts->checkout_index && !opts->checkout_worktree &&
 	    opts->writeout_stage)
-		die(_("'%s' or '%s' cannot be used with %s"),
-		    "--ours", "--theirs", "--staged");
+		die(_("'%s', '%s' or '%s' cannot be used with %s"),
+		    "--ours", "--theirs", "--stage", "--staged");
 
 	if (opts->checkout_index && !opts->checkout_worktree &&
 	    opts->merge)
@@ -656,7 +677,6 @@ static int reset_tree(struct tree *tree, const struct checkout_opts *o,
 	struct tree_desc tree_desc;
 
 	memset(&opts, 0, sizeof(opts));
-	opts.head_idx = -1;
 	opts.update = worktree;
 	opts.skip_unmerged = !worktree;
 	opts.reset = o->force ? UNPACK_RESET_OVERWRITE_UNTRACKED :
@@ -741,7 +761,6 @@ static int merge_working_tree(const struct checkout_opts *opts,
 		const struct object_id *old_commit_oid;
 
 		memset(&topts, 0, sizeof(topts));
-		topts.head_idx = -1;
 		topts.src_index = &the_index;
 		topts.dst_index = &the_index;
 
@@ -1478,7 +1497,7 @@ static int checkout_branch(struct checkout_opts *opts,
 
 	if (opts->writeout_stage)
 		die(_("'%s' cannot be used with switching branches"),
-		    "--ours/--theirs");
+		    "--ours/--theirs/--stage");
 
 	if (opts->force && opts->merge)
 		die(_("'%s' cannot be used with '%s'"), "-f", "-m");
@@ -1592,10 +1611,15 @@ static struct option *add_checkout_path_options(struct checkout_opts *opts,
 	struct option options[] = {
 		OPT_SET_INT_F('2', "ours", &opts->writeout_stage,
 			      N_("checkout our version for unmerged files"),
-			      2, PARSE_OPT_NONEG),
+			      CE_STAGE_HEAD, PARSE_OPT_NONEG),
 		OPT_SET_INT_F('3', "theirs", &opts->writeout_stage,
 			      N_("checkout their version for unmerged files"),
-			      3, PARSE_OPT_NONEG),
+			      CE_STAGE_BRANCH, PARSE_OPT_NONEG),
+		OPT_CALLBACK('n', "stage", &opts->writeout_stage, N_("stage-number"),
+			      N_("checkout an index stage (-1 to 63)"), option_parse_s),
+		OPT_SET_INT_F('u', "unmerged", &opts->writeout_stage,
+			      N_("checkout the conflicted version, as originally computed"),
+			      CE_STAGE_CONFLICTED, PARSE_OPT_NONEG),
 		OPT_BOOL('p', "patch", &opts->patch_mode, N_("select hunks interactively")),
 		OPT_BOOL(0, "ignore-skip-worktree-bits", &opts->ignore_skipworktree,
 			 N_("do not limit pathspecs to sparse entries only")),

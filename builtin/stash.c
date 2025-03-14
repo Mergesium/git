@@ -252,7 +252,6 @@ static int reset_tree(struct object_id *i_tree, int update, int reset)
 
 	init_tree_desc(t, tree->buffer, tree->size);
 
-	opts.head_idx = 1;
 	opts.src_index = &the_index;
 	opts.dst_index = &the_index;
 	opts.merge = 1;
@@ -810,7 +809,6 @@ static void diff_include_untracked(const struct stash_info *info, struct diff_op
 		init_tree_desc(&tree_desc[i], tree[i]->buffer, tree[i]->size);
 	}
 
-	unpack_tree_opt.head_idx = -1;
 	unpack_tree_opt.src_index = &the_index;
 	unpack_tree_opt.dst_index = &the_index;
 	unpack_tree_opt.merge = 1;

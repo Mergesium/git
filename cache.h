@@ -116,7 +116,7 @@ struct cache_header {
 };
 
 #define INDEX_FORMAT_LB 2
-#define INDEX_FORMAT_UB 4
+#define INDEX_FORMAT_UB 5
 
 /*
  * The "cache_time" is just the low 32 bits of the
@@ -150,13 +150,29 @@ struct cache_entry {
 	char name[FLEX_ARRAY]; /* more */
 };
 
-#define CE_STAGEMASK (0x3000)
+#define CE_STAGEMASK (0x3f00)
+#define CE_STAGEMASK_V4 (0x3000)
 #define CE_EXTENDED  (0x4000)
 #define CE_VALID     (0x8000)
-#define CE_STAGESHIFT 12
+#define CE_STAGESHIFT_V4 12
+#define CE_STAGESHIFT 8
+
+/* What stage to store conflicted merges at? */
+#define CE_STAGE_ANCESTOR 1
+#define CE_STAGE_HEAD 2
+#define CE_STAGE_BRANCH 3
+#define CE_STAGE_LAST_BRANCH 59
+/*
+ * index stages above LAST_BRANCH must be changed carefully when
+ * CE_INDEX_MAXSTAGES is changed:
+ * stashed merges which contain these stages must be popped correctly.
+ * the merge stash may have to contain a stash version to accomplish this
+ */
+#define CE_STAGE_CONFLICTED 63
+#define CE_INDEX_MAXSTAGES 64
 
 /*
- * Range 0xFFFF0FFF in ce_flags is divided into
+ * Range 0xFFFF00FF in ce_flags is divided into
  * two parts: in-memory flags and on-disk ones.
  * Flags in CE_EXTENDED_FLAGS will get saved on-disk
  * if you want to save a new flag, add it in
@@ -313,6 +329,9 @@ struct pattern_list;
 struct index_state {
 	struct cache_entry **cache;
 	unsigned int version;
+
+	/* Mask for the name length in ce_flags in the on-disk index */
+	unsigned int CE_NAMEMASK;
 	unsigned int cache_nr, cache_alloc, cache_changed;
 	struct string_list *resolve_undo;
 	struct cache_tree *cache_tree;
@@ -737,6 +756,7 @@ int daemonize(void);
 
 /* Initialize and use the cache information */
 struct lock_file;
+unsigned int get_index_format_default(struct repository *r);
 void preload_index(struct index_state *index,
 		   const struct pathspec *pathspec,
 		   unsigned int refresh_flags);

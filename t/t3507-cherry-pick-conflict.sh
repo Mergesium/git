@@ -227,7 +227,8 @@ test_expect_success 'failed cherry-pick registers participants in index' '
 		git checkout initial -- foo &&
 		git ls-files --stage foo &&
 		git checkout picked -- foo &&
-		git ls-files --stage foo
+		git ls-files --stage foo &&
+		echo "100644 3edeeefe5019fdbb80e12599f3a3e4f22535e11f 63	foo"
 	} >stages &&
 	sed "
 		1 s/ 0	/ 1	/
@@ -325,15 +326,17 @@ test_expect_success 'revert also handles conflicts sanely' '
 	a
 	=======
 	b
-	>>>>>>> parent of objid (picked)
+	>>>>>>> parent of 7e6d412 (picked)
 	EOF
+	conflicted=$(git hash-object expected) &&
 	{
 		git checkout picked -- foo &&
 		git ls-files --stage foo &&
 		git checkout initial -- foo &&
 		git ls-files --stage foo &&
 		git checkout base -- foo &&
-		git ls-files --stage foo
+		git ls-files --stage foo &&
+		echo "100644 $conflicted 63	foo"
 	} >stages &&
 	sed "
 		1 s/ 0	/ 1	/
@@ -344,6 +347,7 @@ test_expect_success 'revert also handles conflicts sanely' '
 
 	head=$(git rev-parse HEAD) &&
 	test_must_fail git revert picked &&
+	cat foo &&
 	newhead=$(git rev-parse HEAD) &&
 	git ls-files --stage --unmerged >actual-stages &&
 
@@ -351,8 +355,7 @@ test_expect_success 'revert also handles conflicts sanely' '
 	test_must_fail git update-index --refresh -q &&
 	test_must_fail git diff-index --exit-code HEAD &&
 	test_cmp expected-stages actual-stages &&
-	sed "s/[a-f0-9]* (/objid (/" foo >actual &&
-	test_cmp expected actual
+	test_cmp expected foo
 '
 
 test_expect_success 'failed revert sets REVERT_HEAD' '

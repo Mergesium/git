@@ -82,8 +82,8 @@ test_expect_success 'modify/delete + directory/file conflict' '
 	git checkout delete^0 &&
 	test_must_fail git merge modify &&
 
-	test_stdout_line_count = 5 git ls-files -s &&
-	test_stdout_line_count = 4 git ls-files -u &&
+	test_stdout_line_count = 6 git ls-files -s &&
+	test_stdout_line_count = 5 git ls-files -u &&
 	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 	then
 		test_stdout_line_count = 0 git ls-files -o
@@ -103,8 +103,8 @@ test_expect_success 'modify/delete + directory/file conflict; other way' '
 
 	test_must_fail git merge delete &&
 
-	test_stdout_line_count = 5 git ls-files -s &&
-	test_stdout_line_count = 4 git ls-files -u &&
+	test_stdout_line_count = 6 git ls-files -s &&
+	test_stdout_line_count = 5 git ls-files -u &&
 	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 	then
 		test_stdout_line_count = 0 git ls-files -o

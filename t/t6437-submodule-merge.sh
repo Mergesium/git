@@ -341,9 +341,9 @@ test_expect_merge_algorithm failure success 'file/submodule conflict' '
 		test_must_fail git merge B^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 3 out &&
+		test_line_count = 5 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 4 out &&
 
 		# path/ is still a submodule
 		test_path_is_dir path/.git &&
