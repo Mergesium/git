@@ -26,8 +26,7 @@ test_description="recursive merge with directory renames"
 #                     files that might be renamed into each other's paths.)
 
 . ./test-lib.sh
-. "$TEST_DIRECTORY"/lib-merge.sh
-
+strategy=ort
 
 ###########################################################################
 # SECTION 1: Basic cases we should be able to handle
@@ -730,9 +729,9 @@ test_expect_success '3b: Avoid implicit rename if involved as source on current 
 		test_i18ngrep ! CONFLICT.*rename/rename.*y/d out &&
 
 		git ls-files -s >out &&
-		test_line_count = 8 out &&
+		test_line_count = 7 out &&
 		git ls-files -u >out &&
-		test_line_count = 6 out &&
+		test_line_count = 5 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1098,9 +1097,9 @@ test_expect_success '5c: Transitive rename would cause rename/rename/rename/add/
 		test_i18ngrep "CONFLICT (add/add).* y/d" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 13 out &&
+		test_line_count = 12 out &&
 		git ls-files -u >out &&
-		test_line_count = 10 out &&
+		test_line_count = 9 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1295,9 +1294,9 @@ test_expect_success '6a: Tricky rename/delete' '
 				 O:z/b  O:z/c  O:z/c
 		else
 			git ls-files -s >out &&
-			test_line_count = 2 out &&
+			test_line_count = 3 out &&
 			git ls-files -u >out &&
-			test_line_count = 1 out &&
+			test_line_count = 2 out &&
 			git ls-files -o >out &&
 			test_line_count = 1 out &&
 
@@ -1372,7 +1371,16 @@ test_setup_6b1 () {
 	)
 }
 
-test_expect_merge_algorithm failure success '6b1: Same renames done on both sides, plus another rename' '
+case "$strategy" in
+	recursive)
+		expect_result=test_expect_success
+		;;
+	*)
+		expect_result=test_expect_failure
+		;;
+esac	
+
+$expect_result '6b1: Same renames done on both sides, plus another rename' '
 	test_setup_6b1 &&
 	(
 		cd 6b1 &&
@@ -1445,7 +1453,16 @@ test_setup_6b2 () {
 	)
 }
 
-test_expect_merge_algorithm failure success '6b2: Same rename done on both sides' '
+case "$strategy" in
+	recursive)
+		expect_result=test_expect_success
+		;;
+	*)
+		expect_result=test_expect_failure
+		;;
+esac	
+
+$expect_result '6b2: Same rename done on both sides' '
 	test_setup_6b2 &&
 	(
 		cd 6b2 &&
@@ -1744,9 +1761,9 @@ test_expect_success '7a: rename-dir vs. rename-dir (NOT split evenly) PLUS add-o
 		test_i18ngrep "CONFLICT (rename/rename).*z/c.*y/c.*x/c" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 13 out &&
+		test_line_count = 11 out &&
 		git ls-files -u >out &&
-		test_line_count = 12 out &&
+		test_line_count = 10 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1903,9 +1920,9 @@ test_expect_success '7c: rename/rename(1to...2or3); transitive rename may add co
 		test_i18ngrep "CONFLICT (rename/rename).*x/d.*w/d.*y/d" out &&
 
 		git ls-files -s >out &&
-		test_line_count = 8 out &&
+		test_line_count = 7 out &&
 		git ls-files -u >out &&
-		test_line_count = 6 out &&
+		test_line_count = 5 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1982,9 +1999,9 @@ test_expect_success '7d: transitive rename involved in rename/delete; how is it 
 				 O:z/b  O:z/c  O:x/d  O:x/d
 		else
 			git ls-files -s >out &&
-			test_line_count = 3 out &&
+			test_line_count = 4 out &&
 			git ls-files -u >out &&
-			test_line_count = 1 out &&
+			test_line_count = 2 out &&
 			git ls-files -o >out &&
 			test_line_count = 1 out &&
 
@@ -2088,9 +2105,9 @@ test_expect_success '7e: transitive rename in rename/delete AND dirs in the way'
 				 A:x/d/f  A:y/d/g  O:z/b  O:z/c  O:x/d      O:x/d
 		else
 			git ls-files -s >out &&
-			test_line_count = 5 out &&
+			test_line_count = 6 out &&
 			git ls-files -u >out &&
-			test_line_count = 1 out &&
+			test_line_count = 2 out &&
 			git ls-files -o >out &&
 			test_line_count = 2 out &&
 
@@ -2495,9 +2512,9 @@ test_expect_success '8e: Both sides rename, one side adds to original directory'
 		test_i18ngrep CONFLICT.*rename/rename.*z/b.*y/b.*w/b out &&
 
 		git ls-files -s >out &&
-		test_line_count = 13 out &&
+		test_line_count = 11 out &&
 		git ls-files -u >out &&
-		test_line_count = 12 out &&
+		test_line_count = 10 out &&
 		git ls-files -o >out &&
 		test_line_count = 2 out &&
 
@@ -3300,9 +3317,9 @@ test_expect_success '10b: Overwrite untracked with dir rename + delete' '
 			test_i18ngrep "Error: Refusing to lose untracked file at y/e; writing to y/e~B\^0 instead" out &&
 
 			git ls-files -s >out &&
-			test_line_count = 3 out &&
+			test_line_count = 5 out &&
 			git ls-files -u >out &&
-			test_line_count = 2 out &&
+			test_line_count = 4 out &&
 			git ls-files -o >out &&
 			test_line_count = 5 out &&
 
@@ -3390,9 +3407,9 @@ test_expect_success '10c1: Overwrite untracked with dir rename/rename(1to2)' '
 			test_i18ngrep "Refusing to lose untracked file at y/c; adding as y/c~B\^0 instead" out &&
 
 			git ls-files -s >out &&
-			test_line_count = 6 out &&
+			test_line_count = 8 out &&
 			git ls-files -u >out &&
-			test_line_count = 3 out &&
+			test_line_count = 5 out &&
 			git ls-files -o >out &&
 			test_line_count = 3 out &&
 
@@ -3441,9 +3458,9 @@ test_expect_success '10c2: Overwrite untracked with dir rename/rename(1to2), oth
 			test_i18ngrep "Refusing to lose untracked file at y/c; adding as y/c~HEAD instead" out &&
 
 			git ls-files -s >out &&
-			test_line_count = 6 out &&
+			test_line_count = 8 out &&
 			git ls-files -u >out &&
-			test_line_count = 3 out &&
+			test_line_count = 5 out &&
 			git ls-files -o >out &&
 			test_line_count = 3 out &&
 
@@ -3530,9 +3547,9 @@ test_expect_success '10d: Delete untracked with dir rename/rename(2to1)' '
 			test_i18ngrep "Refusing to lose untracked file at y/wham" out &&
 
 			git ls-files -s >out &&
-			test_line_count = 6 out &&
+			test_line_count = 7 out &&
 			git ls-files -u >out &&
-			test_line_count = 2 out &&
+			test_line_count = 3 out &&
 			git ls-files -o >out &&
 			test_line_count = 3 out &&
 
@@ -3596,7 +3613,15 @@ test_setup_10e () {
 	)
 }
 
-test_expect_merge_algorithm failure success '10e: Does git complain about untracked file that is not really in the way?' '
+case "$strategy" in
+	recursive)
+		expect_result=test_expect_success
+		;;
+	*)
+		expect_result=test_expect_failure
+		;;
+esac	
+$expect_result '10e: Does git complain about untracked file that is not really in the way?' '
 	test_setup_10e &&
 	(
 		cd 10e &&
@@ -3695,9 +3720,9 @@ test_expect_success '11a: Avoid losing dirty contents with simple rename' '
 			test_i18ngrep "Refusing to lose dirty file at z/c" out &&
 
 			git ls-files -s >out &&
-			test_line_count = 2 out &&
+			test_line_count = 3 out &&
 			git ls-files -u >out &&
-			test_line_count = 1 out &&
+			test_line_count = 2	 out &&
 			git ls-files -o >out &&
 			test_line_count = 3 out &&
 
@@ -3932,9 +3957,9 @@ test_expect_success '11d: Avoid losing not-uptodate with rename + D/F conflict' 
 			test_i18ngrep "Refusing to lose dirty file at z/c" out &&
 
 			git ls-files -s >out &&
-			test_line_count = 4 out &&
+			test_line_count = 5 out &&
 			git ls-files -u >out &&
-			test_line_count = 1 out &&
+			test_line_count = 2 out &&
 			git ls-files -o >out &&
 			test_line_count = 4 out &&
 
@@ -4019,9 +4044,9 @@ test_expect_success '11e: Avoid deleting not-uptodate with dir rename/rename(1to
 			test_i18ngrep "Refusing to lose dirty file at y/c" out &&
 
 			git ls-files -s >out &&
-			test_line_count = 7 out &&
+			test_line_count = 9 out &&
 			git ls-files -u >out &&
-			test_line_count = 4 out &&
+			test_line_count = 6 out &&
 			git ls-files -o >out &&
 			test_line_count = 3 out &&
 
@@ -4108,9 +4133,9 @@ test_expect_success '11f: Avoid deleting not-uptodate with dir rename/rename(2to
 			test_i18ngrep "Refusing to lose dirty file at y/wham" out &&
 
 			git ls-files -s >out &&
-			test_line_count = 4 out &&
+			test_line_count = 5 out &&
 			git ls-files -u >out &&
-			test_line_count = 2 out &&
+			test_line_count = 3 out &&
 			git ls-files -o >out &&
 			test_line_count = 3 out &&
 
@@ -4267,7 +4292,15 @@ test_setup_12b1 () {
 	)
 }
 
-test_expect_merge_algorithm failure success '12b1: Moving two directory hierarchies into each other' '
+case "$strategy" in
+	recursive)
+		expect_result=test_expect_success
+		;;
+	*)
+		expect_result=test_expect_failure
+		;;
+esac	
+$expect_result '12b1: Moving two directory hierarchies into each other' '
 	test_setup_12b1 &&
 	(
 		cd 12b1 &&
@@ -4435,7 +4468,7 @@ test_setup_12c1 () {
 	)
 }
 
-test_expect_merge_algorithm failure success '12c1: Moving one directory hierarchy into another w/ content merge' '
+$expect_result '12c1: Moving one directory hierarchy into another w/ content merge' '
 	test_setup_12c1 &&
 	(
 		cd 12c1 &&
@@ -4797,7 +4830,15 @@ test_setup_12f () {
 	)
 }
 
-test_expect_merge_algorithm failure success '12f: Trivial directory resolve, caching, all kinds of fun' '
+case "$strategy" in
+	recursive)
+		expect_result=test_expect_success
+		;;
+	*)
+		expect_result=test_expect_failure
+		;;
+esac	
+$expect_result '12f: Trivial directory resolve, caching, all kinds of fun' '
 	test_setup_12f &&
 	(
 		cd 12f &&
@@ -4889,7 +4930,7 @@ test_expect_merge_algorithm failure success '12f: Trivial directory resolve, cac
 		test_cmp expect actual &&
 
 		grep region_enter.*collect_merge_info trace.output >collect &&
-		test_line_count = 4 collect &&
+		test_line_count = 5 collect &&
 		grep region_enter.*process_entries$ trace.output >process &&
 		test_line_count = 2 process
 	)

@@ -89,7 +89,7 @@ void *fill_tree_descriptor(struct repository *r,
 	void *buf = NULL;
 
 	if (oid) {
-		buf = read_object_with_reference(r, oid, OBJ_TREE, &size, NULL);
+		buf = read_object_with_reference(r, oid, OBJ_TREE, &size, NULL); // FIXME: a tree descriptor can never be a reference. avoid the extra lookup
 		if (!buf)
 			die("unable to read tree %s", oid_to_hex(oid));
 	}

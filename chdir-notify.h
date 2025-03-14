@@ -28,9 +28,7 @@
  * to adjust for the new cwd by freeing any existing string and allocating a
  * new one.
  *
- * Registered functions are called in the order in which they were added. Note
- * that there's currently no way to remove a function, so make sure that the
- * data parameter remains valid for the rest of the program.
+ * Registered functions are called in the order in which they were added.
  *
  * The "name" argument is used only for printing trace output from
  * $GIT_TRACE_SETUP. It may be NULL, but if non-NULL should point to
@@ -41,7 +39,11 @@ typedef void (*chdir_notify_callback)(const char *name,
 				      const char *new_cwd,
 				      void *data);
 void chdir_notify_register(const char *name, chdir_notify_callback cb, void *data);
+void chdir_notify_unregister(chdir_notify_callback cb,
+			   void *data);
+
 void chdir_notify_reparent(const char *name, char **path);
+void chdir_notify_reparent_unregister(char **path);
 
 /*
  *

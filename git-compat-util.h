@@ -1200,6 +1200,15 @@ static inline void sane_qsort(void *base, size_t nmemb, size_t size,
 		qsort(base, nmemb, size, compar);
 }
 
+#define QSORT_R(base, n, compar, arg) \
+	sane_qsort_r((base), (n), sizeof(*(base)), compar, arg)
+static inline void sane_qsort_r(void *base, size_t nmemb, size_t size,
+			      int(*compar)(const void *, const void *, void *), void * arg)
+{
+	if (nmemb > 1)
+		qsort_r(base, nmemb, size, compar, arg);
+}
+
 #define STABLE_QSORT(base, n, compar) \
 	git_stable_qsort((base), (n), sizeof(*(base)), compar)
 
@@ -1488,4 +1497,9 @@ void sleep_millisec(int millisec);
  */
 int csprng_bytes(void *buf, size_t len);
 
+/*
+ * Base compare logic, returns -1, 0 or +1 if the first argument is less than,
+ * equal or greater than the second, respectively.
+ */
+#define CMP(a,b) (((a)>(b)) - ((a)<(b)))
 #endif

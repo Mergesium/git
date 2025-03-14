@@ -461,7 +461,8 @@ int bitmap_writer_build(struct packing_data *to_pack)
 	struct bitmap_builder bb;
 	size_t i;
 	int nr_stored = 0; /* for progress */
-	struct prio_queue queue = { compare_commits_by_gen_then_commit_date };
+	struct prio_queue queue = { .compare = compare_commits_by_gen_then_commit_date,
+		.cb_data = the_repository, };
 	struct prio_queue tree_queue = { NULL };
 	struct bitmap_index *old_bitmap;
 	uint32_t *mapping;

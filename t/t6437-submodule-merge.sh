@@ -2,6 +2,8 @@
 
 test_description='merging with submodules'
 
+strategy=ort
+
 GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME=main
 export GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME
 
@@ -9,7 +11,6 @@ GIT_TEST_FATAL_REGISTER_SUBMODULE_ODB=1
 export GIT_TEST_FATAL_REGISTER_SUBMODULE_ODB
 
 . ./test-lib.sh
-. "$TEST_DIRECTORY"/lib-merge.sh
 
 #
 # history
@@ -138,7 +139,7 @@ test_expect_success 'merging should conflict for non fast-forward' '
 	  then
 		test_must_fail git merge c >actual
 	  else
-		test_must_fail git merge c 2> actual
+		test_must_fail git merge c > actual
 	  fi &&
 	 grep $(cat expect) actual > /dev/null &&
 	 git reset --hard)
@@ -150,21 +151,16 @@ test_expect_success 'merging should fail for ambiguous common parent' '
 	(cd sub &&
 	 git checkout -b ambiguous sub-b &&
 	 git merge sub-c &&
-	 if test "$GIT_TEST_MERGE_ALGORITHM" = ort
-	 then
-		git rev-parse --short sub-d >../expect1 &&
-		git rev-parse --short ambiguous >../expect2
+	 strategy=ort &&
+	 if test "$strategy" = "recursive" ; then
+			git rev-parse sub-d > ../expect1 &&
+			git rev-parse ambiguous > ../expect2
 	 else
-		git rev-parse sub-d > ../expect1 &&
-		git rev-parse ambiguous > ../expect2
+			git rev-parse --short sub-d >../expect1 &&
+			git rev-parse --short ambiguous >../expect2
 	 fi
-	 ) &&
-	 if test "$GIT_TEST_MERGE_ALGORITHM" = ort
-	 then
-		test_must_fail git merge c >actual
-	 else
-		test_must_fail git merge c 2> actual
-	 fi &&
+	) &&
+	test_must_fail git merge c >actual &&
 	grep $(cat expect1) actual > /dev/null &&
 	grep $(cat expect2) actual > /dev/null &&
 	git reset --hard)
@@ -332,7 +328,16 @@ test_expect_success 'setup file/submodule conflict' '
 	)
 '
 
-test_expect_merge_algorithm failure success 'file/submodule conflict' '
+case "$strategy" in
+	recursive)
+		expect_result=test_expect_failure
+		;;
+	*)
+		expect_result=test_expect_success
+		;;
+esac	
+
+$expect_result 'file/submodule conflict' '
 	test_when_finished "git -C file-submodule reset --hard" &&
 	(
 		cd file-submodule &&
@@ -441,7 +446,16 @@ test_expect_failure 'directory/submodule conflict; keep submodule clean' '
 	)
 '
 
-test_expect_merge_algorithm failure success !FAIL_PREREQS 'directory/submodule conflict; should not treat submodule files as untracked or in the way' '
+case "$strategy" in
+	recursive)
+		expect_result=test_expect_failure
+		;;
+	*)
+		expect_result=test_expect_success
+		;;
+esac	
+
+$expect_result !FAIL_PREREQS 'directory/submodule conflict; should not treat submodule files as untracked or in the way' '
 	test_when_finished "git -C directory-submodule/path reset --hard" &&
 	test_when_finished "git -C directory-submodule reset --hard" &&
 	(

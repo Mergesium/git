@@ -10,6 +10,8 @@ Testing basic merge tool invocation'
 GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME=main
 export GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME
 
+strategy=ort
+
 . ./test-lib.sh
 
 # All the mergetool test work by checking out a temporary branch based
@@ -535,7 +537,7 @@ test_expect_success 'file vs modified submodule' '
 	yes "" | git mergetool file1 file2 spaced\ name subdir/file3 &&
 	yes "" | git mergetool both &&
 	yes "d" | git mergetool file11 file12 &&
-	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
+	if test "$strategy" = ort
 	then
 		yes "c" | git mergetool submod~HEAD &&
 		git rm submod &&
@@ -559,7 +561,7 @@ test_expect_success 'file vs modified submodule' '
 	yes "" | git mergetool file1 file2 spaced\ name subdir/file3 &&
 	yes "" | git mergetool both &&
 	yes "d" | git mergetool file11 file12 &&
-	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
+	if test "$strategy" = ort
 	then
 		mv submod submod.orig &&
 		git rm --cached submod &&
@@ -585,7 +587,7 @@ test_expect_success 'file vs modified submodule' '
 	yes "" | git mergetool both &&
 	yes "d" | git mergetool file11 file12 &&
 	yes "l" | git mergetool submod &&
-	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
+	if test "$strategy" = ort
 	then
 		yes "d" | git mergetool submod~test19
 	fi &&
@@ -686,7 +688,7 @@ test_expect_success 'directory vs modified submodule' '
 	test_must_fail git merge main &&
 	test -n "$(git ls-files -u)" &&
 	test ! -e submod.orig &&
-	if test "$GIT_TEST_MERGE_ALGORITHM" = ort
+	if test "$strategy" = ort
 	then
 		yes "r" | git mergetool submod~main &&
 		git mv submod submod.orig &&

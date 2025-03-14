@@ -120,7 +120,7 @@ int cmd__reach(int ac, const char **av)
 		printf("%s(X):\n", av[1]);
 		print_sorted_commit_ids(list);
 	} else if (!strcmp(av[1], "can_all_from_reach")) {
-		printf("%s(X,Y):%d\n", av[1], can_all_from_reach(X, Y, 1));
+		printf("%s(X,Y):%d\n", av[1], can_all_from_reach(the_repository, X, Y, 1));
 	} else if (!strcmp(av[1], "can_all_from_reach_with_flag")) {
 		struct commit_list *iter = Y;
 
@@ -129,7 +129,7 @@ int cmd__reach(int ac, const char **av)
 			iter = iter->next;
 		}
 
-		printf("%s(X,_,_,0,0):%d\n", av[1], can_all_from_reach_with_flag(&X_obj, 2, 4, 0, 0));
+		printf("%s(X,_,_,0,0):%d\n", av[1], can_all_from_reach_with_flag(the_repository, &X_obj, 2, 4, 0, 0));
 	} else if (!strcmp(av[1], "commit_contains")) {
 		struct ref_filter filter;
 		struct contains_cache cache;
@@ -145,7 +145,7 @@ int cmd__reach(int ac, const char **av)
 		const int reachable_flag = 1;
 		int i, count = 0;
 		struct commit_list *current;
-		struct commit_list *list = get_reachable_subset(X_array, X_nr,
+		struct commit_list *list = get_reachable_subset(the_repository, X_array, X_nr,
 								Y_array, Y_nr,
 								reachable_flag);
 		printf("get_reachable_subset(X,Y)\n");

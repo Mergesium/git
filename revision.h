@@ -67,7 +67,7 @@ struct rev_cmdline_info {
 	unsigned int alloc;
 	struct rev_cmdline_entry {
 		struct object *item;
-		const char *name;
+		char *name;
 		enum {
 			REV_CMD_REF,
 			REV_CMD_PARENTS_ONLY,
@@ -188,7 +188,7 @@ struct rev_info {
 			exclude_promisor_objects:1;
 
 	/* Diff flags */
-	unsigned int	diff:1,
+	unsigned int
 			full_diff:1,
 			show_root_diff:1,
 			match_missing:1,
@@ -376,6 +376,12 @@ void repo_init_revisions(struct repository *r,
  */
 int setup_revisions(int argc, const char **argv, struct rev_info *revs,
 		    struct setup_revision_opt *);
+void free_revisions(struct rev_info *revs);
+/* clear_revisions empties walked commits, but keeps
+ * command-line and config options, making the struct
+ * ready for another walk with the same options.
+ */
+void clear_revisions(struct rev_info *revs);
 
 void parse_revision_opt(struct rev_info *revs, struct parse_opt_ctx_t *ctx,
 			const struct option *options,

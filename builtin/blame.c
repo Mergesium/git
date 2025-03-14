@@ -905,6 +905,7 @@ int cmd_blame(int argc, const char **argv, const char *prefix)
 	revs.date_mode = blame_date_mode;
 	revs.diffopt.flags.allow_textconv = 1;
 	revs.diffopt.flags.follow_renames = 1;
+	revs.first_parent_only = 0;
 
 	save_commit_buffer = 0;
 	dashdash_pos = 0;

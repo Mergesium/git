@@ -245,6 +245,19 @@ static void clear_snapshot(struct packed_ref_store *refs)
 	}
 }
 
+static void packed_ref_store_clear(struct ref_store *ref_store)
+{
+	struct packed_ref_store *refs =
+		packed_downcast(ref_store, REF_STORE_READ, "ref_store_clear");
+
+	chdir_notify_reparent_unregister(&refs->path);
+	free(refs->path);
+	clear_snapshot(refs);
+	assert(!refs->snapshot || !refs->snapshot->referrers);	
+	base_ref_store_clear(ref_store);
+	free(refs);
+}
+
 static NORETURN void die_unterminated_line(const char *path,
 					   const char *p, size_t len)
 {
@@ -1587,6 +1600,7 @@ struct ref_storage_be refs_be_packed = {
 	.next = NULL,
 	.name = "packed",
 	.init = packed_ref_store_create,
+	.clear = packed_ref_store_clear,
 	.init_db = packed_init_db,
 	.transaction_prepare = packed_transaction_prepare,
 	.transaction_finish = packed_transaction_finish,

@@ -73,6 +73,9 @@ define_commit_slab(topo_level_slab, uint32_t);
 define_commit_slab(commit_pos, int);
 static struct commit_pos commit_pos = COMMIT_SLAB_INIT(1, commit_pos);
 
+implement_shared_commit_slab(commit_graph_data_slab, struct commit_graph_data);
+
+
 static void set_commit_pos(struct repository *r, const struct object_id *oid)
 {
 	static int32_t max_pos;
@@ -92,10 +95,6 @@ static int commit_pos_cmp(const void *va, const void *vb)
 	       commit_pos_at(&commit_pos, b);
 }
 
-define_commit_slab(commit_graph_data_slab, struct commit_graph_data);
-static struct commit_graph_data_slab commit_graph_data_slab =
-	COMMIT_SLAB_INIT(1, commit_graph_data_slab);
-
 static int get_configured_generation_version(struct repository *r)
 {
 	int version = 2;
@@ -103,18 +102,18 @@ static int get_configured_generation_version(struct repository *r)
 	return version;
 }
 
-uint32_t commit_graph_position(const struct commit *c)
+uint32_t commit_graph_position(struct repository *r, const struct commit *c)
 {
 	struct commit_graph_data *data =
-		commit_graph_data_slab_peek(&commit_graph_data_slab, c);
+		commit_graph_data_slab_peek(&r->commit_graph_data_slab, c);
 
 	return data ? data->graph_pos : COMMIT_NOT_FROM_GRAPH;
 }
 
-timestamp_t commit_graph_generation(const struct commit *c)
+timestamp_t commit_graph_generation(struct repository *r, const struct commit *c)
 {
 	struct commit_graph_data *data =
-		commit_graph_data_slab_peek(&commit_graph_data_slab, c);
+		commit_graph_data_slab_peek(&r->commit_graph_data_slab, c);
 
 	if (!data)
 		return GENERATION_NUMBER_INFINITY;
@@ -124,17 +123,19 @@ timestamp_t commit_graph_generation(const struct commit *c)
 	return data->generation;
 }
 
-static struct commit_graph_data *commit_graph_data_at(const struct commit *c)
+static struct commit_graph_data *commit_graph_data_at(
+	struct commit_graph_data_slab *slab,
+	const struct commit *c)
 {
 	unsigned int i, nth_slab;
 	struct commit_graph_data *data =
-		commit_graph_data_slab_peek(&commit_graph_data_slab, c);
+		commit_graph_data_slab_peek(slab, c);
 
 	if (data)
 		return data;
 
-	nth_slab = c->index / commit_graph_data_slab.slab_size;
-	data = commit_graph_data_slab_at(&commit_graph_data_slab, c);
+	nth_slab = c->index / slab->slab_size;
+	data = commit_graph_data_slab_at(slab, c);
 
 	/*
 	 * commit-slab initializes elements with zero, overwrite this with
@@ -143,8 +144,8 @@ static struct commit_graph_data *commit_graph_data_at(const struct commit *c)
 	 * We avoid initializing generation with checking if graph position
 	 * is not COMMIT_NOT_FROM_GRAPH.
 	 */
-	for (i = 0; i < commit_graph_data_slab.slab_size; i++) {
-		commit_graph_data_slab.slab[nth_slab][i].graph_pos =
+	for (i = 0; i < slab->slab_size; i++) {
+		slab->slab[nth_slab][i].graph_pos =
 			COMMIT_NOT_FROM_GRAPH;
 	}
 
@@ -155,13 +156,14 @@ static struct commit_graph_data *commit_graph_data_at(const struct commit *c)
  * Should be used only while writing commit-graph as it compares
  * generation value of commits by directly accessing commit-slab.
  */
-static int commit_gen_cmp(const void *va, const void *vb)
+static int commit_gen_cmp(const void *va, const void *vb, void *s)
 {
 	const struct commit *a = *(const struct commit **)va;
 	const struct commit *b = *(const struct commit **)vb;
+	struct commit_graph_data_slab *slab = s;
 
-	const timestamp_t generation_a = commit_graph_data_at(a)->generation;
-	const timestamp_t generation_b = commit_graph_data_at(b)->generation;
+	const timestamp_t generation_a = commit_graph_data_at(slab, a)->generation;
+	const timestamp_t generation_b = commit_graph_data_at(slab, b)->generation;
 	/* lower generation commits first */
 	if (generation_a < generation_b)
 		return -1;
@@ -714,20 +716,26 @@ struct bloom_filter_settings *get_bloom_filter_settings(struct repository *r)
 	return NULL;
 }
 
-static void close_commit_graph_one(struct commit_graph *g)
+static void close_commit_graph_one(struct repository *r,
+	struct commit_graph *g)
 {
 	if (!g)
 		return;
 
-	clear_commit_graph_data_slab(&commit_graph_data_slab);
-	close_commit_graph_one(g->base_graph);
+	clear_commit_graph_data_slab(&r->commit_graph_data_slab);
+	close_commit_graph_one(r, g->base_graph);
 	free_commit_graph(g);
+}
+
+void repo_close_commit_graph(struct repository *r, struct raw_object_store *o)
+{
+	close_commit_graph_one(r, o->commit_graph);
+	o->commit_graph = NULL;
 }
 
 void close_commit_graph(struct raw_object_store *o)
 {
-	close_commit_graph_one(o->commit_graph);
-	o->commit_graph = NULL;
+	repo_close_commit_graph(the_repository, o);
 }
 
 static int bsearch_graph(struct commit_graph *g, const struct object_id *oid, uint32_t *pos)
@@ -771,11 +779,12 @@ static struct commit_list **insert_parent_or_die(struct repository *r,
 	c = lookup_commit(r, &oid);
 	if (!c)
 		die(_("could not find commit %s"), oid_to_hex(&oid));
-	commit_graph_data_at(c)->graph_pos = pos;
+	commit_graph_data_at(&r->commit_graph_data_slab, c)->graph_pos = pos;
 	return &commit_list_insert(c, pptr)->next;
 }
 
-static void fill_commit_graph_info(struct commit *item, struct commit_graph *g, uint32_t pos)
+static void fill_commit_graph_info(struct repository *r,
+	struct commit *item, struct commit_graph *g, uint32_t pos)
 {
 	const unsigned char *commit_data;
 	struct commit_graph_data *graph_data;
@@ -791,7 +800,7 @@ static void fill_commit_graph_info(struct commit *item, struct commit_graph *g, 
 	lex_index = pos - g->num_commits_in_base;
 	commit_data = g->chunk_commit_data + GRAPH_DATA_WIDTH * lex_index;
 
-	graph_data = commit_graph_data_at(item);
+	graph_data = commit_graph_data_at(&r->commit_graph_data_slab, item);
 	graph_data->graph_pos = pos;
 
 	date_high = get_be32(commit_data + g->hash_len + 8) & 0x3;
@@ -834,7 +843,7 @@ static int fill_commit_in_graph(struct repository *r,
 	while (pos < g->num_commits_in_base)
 		g = g->base_graph;
 
-	fill_commit_graph_info(item, g, pos);
+	fill_commit_graph_info(r, item, g, pos);
 
 	lex_index = pos - g->num_commits_in_base;
 	commit_data = g->chunk_commit_data + (g->hash_len + 16) * lex_index;
@@ -887,9 +896,10 @@ static int search_commit_pos_in_graph(const struct object_id *id, struct commit_
 	return 0;
 }
 
-static int find_commit_pos_in_graph(struct commit *item, struct commit_graph *g, uint32_t *pos)
+static int find_commit_pos_in_graph(struct repository *r,
+	struct commit *item, struct commit_graph *g, uint32_t *pos)
 {
-	uint32_t graph_pos = commit_graph_position(item);
+	uint32_t graph_pos = commit_graph_position(r, item);
 	if (graph_pos != COMMIT_NOT_FROM_GRAPH) {
 		*pos = graph_pos;
 		return 1;
@@ -907,7 +917,7 @@ struct commit *lookup_commit_in_graph(struct repository *repo, const struct obje
 		return NULL;
 	if (!search_commit_pos_in_graph(id, repo->objects->commit_graph, &pos))
 		return NULL;
-	if (!repo_has_object_file(repo, id))
+	if (!has_object(repo, id, 0))
 		return NULL;
 
 	commit = lookup_commit(repo, id);
@@ -931,7 +941,7 @@ static int parse_commit_in_graph_one(struct repository *r,
 	if (item->object.parsed)
 		return 1;
 
-	if (find_commit_pos_in_graph(item, g, &pos))
+	if (find_commit_pos_in_graph(r, item, g, &pos))
 		return fill_commit_in_graph(r, item, g, pos);
 
 	return 0;
@@ -957,8 +967,8 @@ void load_commit_graph_info(struct repository *r, struct commit *item)
 	uint32_t pos;
 	if (!prepare_commit_graph(r))
 		return;
-	if (find_commit_pos_in_graph(item, r->objects->commit_graph, &pos))
-		fill_commit_graph_info(item, r->objects->commit_graph, pos);
+	if (find_commit_pos_in_graph(r, item, r->objects->commit_graph, &pos))
+		fill_commit_graph_info(r, item, r->objects->commit_graph, pos);
 }
 
 static struct tree *load_tree_for_commit(struct repository *r,
@@ -967,7 +977,7 @@ static struct tree *load_tree_for_commit(struct repository *r,
 {
 	struct object_id oid;
 	const unsigned char *commit_data;
-	uint32_t graph_pos = commit_graph_position(c);
+	uint32_t graph_pos = commit_graph_position(r, c);
 
 	while (graph_pos < g->num_commits_in_base)
 		g = g->base_graph;
@@ -987,7 +997,7 @@ static struct tree *get_commit_tree_in_graph_one(struct repository *r,
 {
 	if (c->maybe_tree)
 		return c->maybe_tree;
-	if (commit_graph_position(c) == COMMIT_NOT_FROM_GRAPH)
+	if (commit_graph_position(r, c) == COMMIT_NOT_FROM_GRAPH)
 		BUG("get_commit_tree_in_graph_one called from non-commit-graph commit");
 
 	return load_tree_for_commit(r, g, (struct commit *)c);
@@ -1127,7 +1137,7 @@ static int write_graph_chunk_data(struct hashfile *f,
 				edge_value += ctx->new_num_commits_in_base;
 			else if (ctx->new_base_graph) {
 				uint32_t pos;
-				if (find_commit_pos_in_graph(parent->item,
+				if (find_commit_pos_in_graph(ctx->r, parent->item,
 							     ctx->new_base_graph,
 							     &pos))
 					edge_value = pos;
@@ -1158,7 +1168,7 @@ static int write_graph_chunk_data(struct hashfile *f,
 				edge_value += ctx->new_num_commits_in_base;
 			else if (ctx->new_base_graph) {
 				uint32_t pos;
-				if (find_commit_pos_in_graph(parent->item,
+				if (find_commit_pos_in_graph(ctx->r, parent->item,
 							     ctx->new_base_graph,
 							     &pos))
 					edge_value = pos;
@@ -1205,7 +1215,7 @@ static int write_graph_chunk_generation_data(struct hashfile *f,
 		struct commit *c = ctx->commits.list[i];
 		timestamp_t offset;
 		repo_parse_commit(ctx->r, c);
-		offset = commit_graph_data_at(c)->generation - c->date;
+		offset = commit_graph_data_at(&ctx->r->commit_graph_data_slab, c)->generation - c->date;
 		display_progress(ctx->progress, ++ctx->progress_cnt);
 
 		if (offset > GENERATION_NUMBER_V2_OFFSET_MAX) {
@@ -1226,7 +1236,7 @@ static int write_graph_chunk_generation_data_overflow(struct hashfile *f,
 	int i;
 	for (i = 0; i < ctx->commits.nr; i++) {
 		struct commit *c = ctx->commits.list[i];
-		timestamp_t offset = commit_graph_data_at(c)->generation - c->date;
+		timestamp_t offset = commit_graph_data_at(&ctx->r->commit_graph_data_slab, c)->generation - c->date;
 		display_progress(ctx->progress, ++ctx->progress_cnt);
 
 		if (offset > GENERATION_NUMBER_V2_OFFSET_MAX) {
@@ -1271,7 +1281,7 @@ static int write_graph_chunk_extra_edges(struct hashfile *f,
 				edge_value += ctx->new_num_commits_in_base;
 			else if (ctx->new_base_graph) {
 				uint32_t pos;
-				if (find_commit_pos_in_graph(parent->item,
+				if (find_commit_pos_in_graph(ctx->r, parent->item,
 							     ctx->new_base_graph,
 							     &pos))
 					edge_value = pos;
@@ -1428,7 +1438,7 @@ static void close_reachable(struct write_commit_graph_context *ctx)
 			continue;
 		if (ctx->split) {
 			if ((!repo_parse_commit(ctx->r, commit) &&
-			     commit_graph_position(commit) == COMMIT_NOT_FROM_GRAPH) ||
+			     commit_graph_position(ctx->r, commit) == COMMIT_NOT_FROM_GRAPH) ||
 			    flags == COMMIT_GRAPH_SPLIT_REPLACE)
 				add_missing_parents(ctx, commit);
 		} else if (!repo_parse_commit_no_graph(ctx->r, commit))
@@ -1517,7 +1527,7 @@ static void compute_generation_numbers(struct write_commit_graph_context *ctx)
 		for (i = 0; i < ctx->commits.nr; i++) {
 			struct commit *c = ctx->commits.list[i];
 			repo_parse_commit(ctx->r, c);
-			commit_graph_data_at(c)->generation = GENERATION_NUMBER_ZERO;
+			commit_graph_data_at(&ctx->r->commit_graph_data_slab, c)->generation = GENERATION_NUMBER_ZERO;
 		}
 	}
 
@@ -1526,7 +1536,7 @@ static void compute_generation_numbers(struct write_commit_graph_context *ctx)
 		timestamp_t corrected_commit_date;
 
 		repo_parse_commit(ctx->r, c);
-		corrected_commit_date = commit_graph_data_at(c)->generation;
+		corrected_commit_date = commit_graph_data_at(&ctx->r->commit_graph_data_slab, c)->generation;
 
 		display_progress(ctx->progress, i + 1);
 		if (corrected_commit_date != GENERATION_NUMBER_ZERO)
@@ -1541,7 +1551,7 @@ static void compute_generation_numbers(struct write_commit_graph_context *ctx)
 
 			for (parent = current->parents; parent; parent = parent->next) {
 				repo_parse_commit(ctx->r, parent->item);
-				corrected_commit_date = commit_graph_data_at(parent->item)->generation;
+				corrected_commit_date = commit_graph_data_at(&ctx->r->commit_graph_data_slab, parent->item)->generation;
 
 				if (corrected_commit_date == GENERATION_NUMBER_ZERO) {
 					all_parents_computed = 0;
@@ -1558,14 +1568,14 @@ static void compute_generation_numbers(struct write_commit_graph_context *ctx)
 
 				if (current->date && current->date > max_corrected_commit_date)
 					max_corrected_commit_date = current->date - 1;
-				commit_graph_data_at(current)->generation = max_corrected_commit_date + 1;
+				commit_graph_data_at(&ctx->r->commit_graph_data_slab, current)->generation = max_corrected_commit_date + 1;
 			}
 		}
 	}
 
 	for (i = 0; i < ctx->commits.nr; i++) {
 		struct commit *c = ctx->commits.list[i];
-		timestamp_t offset = commit_graph_data_at(c)->generation - c->date;
+		timestamp_t offset = commit_graph_data_at(&ctx->r->commit_graph_data_slab, c)->generation - c->date;
 		if (offset > GENERATION_NUMBER_V2_OFFSET_MAX)
 			ctx->num_generation_data_overflows++;
 	}
@@ -1604,7 +1614,8 @@ static void compute_bloom_filters(struct write_commit_graph_context *ctx)
 	if (ctx->order_by_pack)
 		QSORT(sorted_commits, ctx->commits.nr, commit_pos_cmp);
 	else
-		QSORT(sorted_commits, ctx->commits.nr, commit_gen_cmp);
+		QSORT_R(sorted_commits, ctx->commits.nr, commit_gen_cmp,
+			&ctx->r->commit_graph_data_slab);
 
 	max_new_filters = ctx->opts && ctx->opts->max_new_filters >= 0 ?
 		ctx->opts->max_new_filters : ctx->commits.nr;
@@ -1783,7 +1794,7 @@ static void copy_oids_to_commits(struct write_commit_graph_context *ctx)
 		ctx->commits.list[ctx->commits.nr] = lookup_commit(ctx->r, &ctx->oids.oid[i]);
 
 		if (ctx->split && flags != COMMIT_GRAPH_SPLIT_REPLACE &&
-		    commit_graph_position(ctx->commits.list[ctx->commits.nr]) != COMMIT_NOT_FROM_GRAPH)
+		    commit_graph_position(ctx->r, ctx->commits.list[ctx->commits.nr]) != COMMIT_NOT_FROM_GRAPH)
 			continue;
 
 		if (ctx->split && flags == COMMIT_GRAPH_SPLIT_REPLACE)
@@ -1951,7 +1962,7 @@ static int write_commit_graph_file(struct write_commit_graph_context *ctx)
 		ctx->commit_graph_hash_after[ctx->num_commit_graphs_after - 2] = new_base_hash;
 	}
 
-	close_commit_graph(ctx->r->objects);
+	repo_close_commit_graph(ctx->r, ctx->r->objects);
 	finalize_hashfile(f, file_hash, FSYNC_COMPONENT_COMMIT_GRAPH,
 			  CSUM_HASH_IN_STREAM | CSUM_FSYNC);
 	free_chunkfile(cf);
@@ -2582,7 +2593,7 @@ int verify_commit_graph(struct repository *r, struct commit_graph *g, int flags)
 					     oid_to_hex(&graph_parents->item->object.oid),
 					     oid_to_hex(&odb_parents->item->object.oid));
 
-			generation = commit_graph_generation(graph_parents->item);
+			generation = commit_graph_generation(r, graph_parents->item);
 			if (generation > max_generation)
 				max_generation = generation;
 
@@ -2594,7 +2605,7 @@ int verify_commit_graph(struct repository *r, struct commit_graph *g, int flags)
 			graph_report(_("commit-graph parent list for commit %s terminates early"),
 				     oid_to_hex(&cur_oid));
 
-		if (!commit_graph_generation(graph_commit)) {
+		if (!commit_graph_generation(r, graph_commit)) {
 			if (generation_zero == GENERATION_NUMBER_EXISTS)
 				graph_report(_("commit-graph has generation number zero for commit %s, but non-zero elsewhere"),
 					     oid_to_hex(&cur_oid));
@@ -2615,7 +2626,7 @@ int verify_commit_graph(struct repository *r, struct commit_graph *g, int flags)
 		if (!g->read_generation_data && max_generation == GENERATION_NUMBER_V1_MAX)
 			max_generation--;
 
-		generation = commit_graph_generation(graph_commit);
+		generation = commit_graph_generation(r, graph_commit);
 		if (generation < max_generation + 1)
 			graph_report(_("commit-graph generation for commit %s is %"PRItime" < %"PRItime),
 				     oid_to_hex(&cur_oid),

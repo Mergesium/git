@@ -78,6 +78,13 @@ N_("and then use:\n"
 "    git cherry-pick --skip\n"
 "\n");
 
+static const char dupe_rebase_merge_advice[] =
+N_("The previous merge is empty, as the branch was already merged.\n"
+"If you wish to commit it anyway, use:\n"
+"\n"
+"    git commit --allow-empty\n"
+"\n");
+
 static const char *color_status_slots[] = {
 	[WT_STATUS_HEADER]	  = "header",
 	[WT_STATUS_UPDATED]	  = "updated",
@@ -476,7 +483,7 @@ static const char *prepare_index(const char **argv, const char *prefix,
 	commit_style = COMMIT_PARTIAL;
 
 	if (whence != FROM_COMMIT) {
-		if (whence == FROM_MERGE)
+		if (whence == FROM_MERGE || whence == FROM_REBASE_MERGE)
 			die(_("cannot do a partial commit during a merge."));
 		else if (is_from_cherry_pick(whence))
 			die(_("cannot do a partial commit during a cherry-pick."));
@@ -832,7 +839,7 @@ static int prepare_to_commit(const char *index_file, const char *prefix,
 	 * The remaining cases don't modify the template message, but
 	 * just set the argument(s) to the prepare-commit-msg hook.
 	 */
-	else if (whence == FROM_MERGE)
+	else if (whence == FROM_MERGE || whence == FROM_REBASE_MERGE)
 		hook_arg1 = "merge";
 	else if (is_from_cherry_pick(whence) || whence == FROM_REBASE_PICK) {
 		hook_arg1 = "commit";
@@ -904,7 +911,7 @@ static int prepare_to_commit(const char *index_file, const char *prefix,
 				wt_status_add_cut_line(s->fp);
 			status_printf_ln(
 				s, GIT_COLOR_NORMAL,
-				whence == FROM_MERGE ?
+				whence == FROM_MERGE || whence == FROM_REBASE_MERGE ?
 					      _("\n"
 					  "It looks like you may be committing a merge.\n"
 					  "If this is not correct, please run\n"
@@ -1025,7 +1032,8 @@ static int prepare_to_commit(const char *index_file, const char *prefix,
 	 * empty due to conflict resolution, which the user should okay.
 	 */
 	if (!committable && whence != FROM_MERGE && !allow_empty &&
-	    !(amend && is_a_merge(current_head))) {
+	    !(amend && is_a_merge(current_head)) &&
+		!(whence == FROM_REBASE_MERGE && !sequencer_is_dupe())) {
 		s->hints = advice_enabled(ADVICE_STATUS_HINTS);
 		s->display_comment_prefix = old_display_comment_prefix;
 		run_status(stdout, index_file, prefix, 0, s);
@@ -1040,6 +1048,9 @@ static int prepare_to_commit(const char *index_file, const char *prefix,
 				fputs(_(empty_cherry_pick_advice_multi), stderr);
 			else
 				fputs(_(empty_rebase_pick_advice), stderr);
+		}
+		else if (whence == FROM_REBASE_MERGE) {
+			fputs(_(dupe_rebase_merge_advice), stderr);
 		}
 		return 0;
 	}
@@ -1216,7 +1227,7 @@ static void finalize_deferred_config(struct wt_status *s)
 
 static void check_fixup_reword_options(int argc, const char *argv[]) {
 	if (whence != FROM_COMMIT) {
-		if (whence == FROM_MERGE)
+		if (whence == FROM_MERGE || whence == FROM_REBASE_MERGE)
 			die(_("You are in the middle of a merge -- cannot reword."));
 		else if (is_from_cherry_pick(whence))
 			die(_("You are in the middle of a cherry-pick -- cannot reword."));
@@ -1251,7 +1262,7 @@ static int parse_and_validate_options(int argc, const char *argv[],
 	if (amend && !current_head)
 		die(_("You have nothing to amend."));
 	if (amend && whence != FROM_COMMIT) {
-		if (whence == FROM_MERGE)
+		if (whence == FROM_MERGE || whence == FROM_REBASE_MERGE)
 			die(_("You are in the middle of a merge -- cannot amend."));
 		else if (is_from_cherry_pick(whence))
 			die(_("You are in the middle of a cherry-pick -- cannot amend."));
@@ -1723,7 +1734,7 @@ int cmd_commit(int argc, const char **argv, const char *prefix)
 		if (!reflog_msg)
 			reflog_msg = "commit (amend)";
 		parents = copy_commit_list(current_head->parents);
-	} else if (whence == FROM_MERGE) {
+	} else if (whence == FROM_MERGE || whence == FROM_REBASE_MERGE) {
 		struct strbuf m = STRBUF_INIT;
 		FILE *fp;
 		int allow_fast_forward = 1;

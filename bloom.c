@@ -28,12 +28,14 @@ static inline unsigned char get_bitmask(uint32_t pos)
 	return ((unsigned char)1) << (pos & (BITS_PER_WORD - 1));
 }
 
-static int load_bloom_filter_from_graph(struct commit_graph *g,
+static int load_bloom_filter_from_graph(
+					struct repository *r,
 					struct bloom_filter *filter,
 					struct commit *c)
 {
 	uint32_t lex_pos, start_index, end_index;
-	uint32_t graph_pos = commit_graph_position(c);
+	uint32_t graph_pos = commit_graph_position(r, c);
+	struct commit_graph *g = r->objects->commit_graph;
 
 	while (graph_pos < g->num_commits_in_base)
 		g = g->base_graph;
@@ -204,8 +206,8 @@ struct bloom_filter *get_or_compute_bloom_filter(struct repository *r,
 
 	if (!filter->data) {
 		load_commit_graph_info(r, c);
-		if (commit_graph_position(c) != COMMIT_NOT_FROM_GRAPH)
-			load_bloom_filter_from_graph(r->objects->commit_graph, filter, c);
+		if (commit_graph_position(r, c) != COMMIT_NOT_FROM_GRAPH)
+			load_bloom_filter_from_graph(r, filter, c);
 	}
 
 	if (filter->data && filter->len)

@@ -121,15 +121,16 @@ providing this option will cause it to die.
 again.  Equivalent forms are `--min-parents=0` (any commit has 0 or more
 parents) and `--max-parents=-1` (negative numbers denote no upper limit).
 
---first-parent::
-	When finding commits to include, follow only the first
-	parent commit upon seeing a merge commit.  This option
-	can give a better overview when viewing the evolution of
-	a particular topic branch, because merges into a topic
-	branch tend to be only about adjusting to updated upstream
-	from time to time, and this option allows you to ignore
-	the individual commits brought in to your history by such
-	a merge.
+--no-first-parent::
+	When finding commits to include, only commits that are direct
+	parents are followed. This results in a history of the branch in
+	question, without the distraction that merged branches would bring.
+	To follow merged branches as well, the default can be overridden
+	with this option.
+	Historically, --no-first-parent was the default, and --first-parent
+	had to be specifically requested, but this makes little sense,
+	especially in richly branched trees, where the question being asked
+	of "git log" is what happened to "this" branch.
 ifdef::git-log[]
 +
 This option also changes default diff format for merge commits

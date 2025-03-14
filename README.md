@@ -66,3 +66,17 @@ Additionally, the "Linked History" and "Merge graph" features introduced above
 can be implemented generically without being tied to any particular strategy.
 
 Maintained in the [`refactor-merge`](./tree/refactor-merge) branch.
+
+## Nitpicks
+
+Various annoyances with upstream git, like "git log --graph" defaulting to
+--no-first-parent, when --first-parent would be more logical, or the convention
+in xdiff that a null_oid means "empty file", having strbuf_addstr call strlen even
+when the added string is a literal constant (ie, known length at compile time)
+
+These are tweaks that are not necessarily bug fixes, nor "features", but
+quality-of-life improvements we value at Mergesium.
+
+The other features depend on the nitpicks being implemented.
+
+Maintained in the [`nitpicks`](./tree/nitpicks) branch.

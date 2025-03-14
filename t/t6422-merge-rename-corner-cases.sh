@@ -3,11 +3,11 @@
 test_description="recursive merge corner cases w/ renames but not criss-crosses"
 # t6036 has corner cases that involve both criss-cross merges and renames
 
+strategy=ort
 GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME=main
 export GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME
 
 . ./test-lib.sh
-. "$TEST_DIRECTORY"/lib-merge.sh
 
 test_setup_rename_delete_untracked () {
 	test_create_repo rename-delete-untracked &&
@@ -302,21 +302,21 @@ test_setup_rename_directory () {
 	)
 }
 
-test_expect_success 'rename/directory conflict + clean content merge' '
+test_expect_success "($strategy) rename/directory conflict + clean content merge" '
 	test_setup_rename_directory 1a &&
 	(
 		cd rename-directory-1a &&
 
 		git checkout left-clean^0 &&
 
-		test_must_fail git merge -s recursive right^0 &&
+		test_must_fail git merge -s $strategy right^0 &&
 
 		git ls-files -s >out &&
 		test_line_count = 2 out &&
 		git ls-files -u >out &&
 		test_line_count = 1 out &&
 		git ls-files -o >out &&
-		if test "$GIT_TEST_MERGE_ALGORITHM" = ort
+		if test "$strategy" = ort
 		then
 			test_line_count = 1 out
 		else
@@ -333,7 +333,7 @@ test_expect_success 'rename/directory conflict + clean content merge' '
 	)
 '
 
-test_expect_success 'rename/directory conflict + content merge conflict' '
+test_expect_success "($strategy) rename/directory conflict + content merge conflict" '
 	test_setup_rename_directory 1b &&
 	(
 		cd rename-directory-1b &&
@@ -343,14 +343,14 @@ test_expect_success 'rename/directory conflict + content merge conflict' '
 
 		git checkout left-conflict^0 &&
 
-		test_must_fail git merge -s recursive right^0 &&
+		test_must_fail git merge -s $strategy right^0 &&
 
 		git ls-files -s >out &&
 		test_line_count = 4 out &&
 		git ls-files -u >out &&
 		test_line_count = 3 out &&
 		git ls-files -o >out &&
-		if test "$GIT_TEST_MERGE_ALGORITHM" = ort
+		if test "$strategy" = ort
 		then
 			test_line_count = 1 out
 		else
@@ -369,7 +369,7 @@ test_expect_success 'rename/directory conflict + content merge conflict' '
 
 		git rev-parse >expect   \
 			base:file       left-conflict:newfile right:file &&
-		if test "$GIT_TEST_MERGE_ALGORITHM" = ort
+		if test "$strategy" = ort
 		then
 			git rev-parse >actual \
 				:1:newfile~HEAD :2:newfile~HEAD :3:newfile~HEAD
@@ -663,14 +663,14 @@ test_setup_rename_rename_1to2 () {
 	)
 }
 
-test_expect_success 'merge has correct working tree contents' '
+test_expect_success "($strategy) merge has correct working tree contents" '
 	test_setup_rename_rename_1to2 &&
 	(
 		cd rename-rename-1to2 &&
 
 		git checkout C^0 &&
 
-		test_must_fail git merge -s recursive B^0 &&
+		test_must_fail git merge -s $strategy B^0 &&
 
 		git ls-files -s >out &&
 		test_line_count = 6 out &&
@@ -819,13 +819,13 @@ test_setup_rename_rename_1to2_add_dest () {
 	)
 }
 
-test_expect_success 'rename/rename/add-dest merge still knows about conflicting file versions' '
+test_expect_success "($strategy) rename/rename/add-dest merge still knows about conflicting file versions" '
 	test_setup_rename_rename_1to2_add_dest &&
 	(
 		cd rename-rename-1to2-add-dest &&
 
 		git checkout C^0 &&
-		test_must_fail git merge -s recursive B^0 &&
+		test_must_fail git merge -s $strategy B^0 &&
 
 		git ls-files -s >out &&
 		test_line_count = 8 out &&
@@ -896,13 +896,22 @@ test_setup_rad () {
 	)
 }
 
-test_expect_merge_algorithm failure success 'rad-check: rename/add/delete conflict' '
+case "$strategy" in
+	recursive)
+		expect_result=test_expect_failure
+		;;
+	*)
+		expect_result=test_expect_success
+		;;
+esac	
+
+$expect_result "($strategy) rad-check: rename/add/delete conflict" '
 	test_setup_rad &&
 	(
 		cd rad &&
 
 		git checkout B^0 &&
-		test_must_fail git merge -s recursive A^0 >out 2>err &&
+		test_must_fail git merge -s $strategy A^0 >out 2>err &&
 
 		# Instead of requiring the output to contain one combined line
 		#   CONFLICT (rename/add/delete)
@@ -969,13 +978,22 @@ test_setup_rrdd () {
 	)
 }
 
-test_expect_merge_algorithm failure success 'rrdd-check: rename/rename(2to1)/delete/delete conflict' '
+case "$strategy" in
+	recursive)
+		expect_result=test_expect_failure
+		;;
+	*)
+		expect_result=test_expect_success
+		;;
+esac	
+
+$expect_result "($strategy) rrdd-check: rename/rename(2to1)/delete/delete conflict" '
 	test_setup_rrdd &&
 	(
 		cd rrdd &&
 
 		git checkout A^0 &&
-		test_must_fail git merge -s recursive B^0 >out 2>err &&
+		test_must_fail git merge -s $strategy B^0 >out 2>err &&
 
 		# Instead of requiring the output to contain one combined line
 		#   CONFLICT (rename/rename/delete/delete)
@@ -1058,14 +1076,23 @@ test_setup_mod6 () {
 	)
 }
 
-test_expect_merge_algorithm failure success 'mod6-check: chains of rename/rename(1to2) and rename/rename(2to1)' '
+case "$strategy" in
+	recursive)
+		expect_result=test_expect_failure
+		;;
+	*)
+		expect_result=test_expect_success
+		;;
+esac	
+
+$expect_result "($strategy) mod6-check: chains of rename/rename(1to2) and rename/rename(2to1)" '
 	test_setup_mod6 &&
 	(
 		cd mod6 &&
 
 		git checkout A^0 &&
 
-		test_must_fail git merge -s recursive B^0 >out 2>err &&
+		test_must_fail git merge -s $strategy B^0 >out 2>err &&
 
 		test_i18ngrep "CONFLICT (rename/rename)" out &&
 		test_must_be_empty err &&
@@ -1238,7 +1265,7 @@ test_conflicts_with_adds_and_renames() {
 	#'
 	}
 
-	test_expect_success "check simple $sideL/$sideR conflict" '
+	test_expect_success "($strategy) check simple $sideL/$sideR conflict" '
 		test_setup_collision_conflict &&
 		(
 			cd simple_${sideL}_${sideR} &&
@@ -1246,7 +1273,7 @@ test_conflicts_with_adds_and_renames() {
 			git checkout L^0 &&
 
 			# Merge must fail; there is a conflict
-			test_must_fail git merge -s recursive R^0 &&
+			test_must_fail git merge -s $strategy R^0 &&
 
 			# Make sure the index has the right number of entries
 			git ls-files -s >out &&
@@ -1359,7 +1386,7 @@ test_setup_nested_conflicts_from_rename_rename () {
 	)
 }
 
-test_expect_success 'check nested conflicts from rename/rename(2to1)' '
+test_expect_success "($strategy) check nested conflicts from rename/rename(2to1)" '
 	test_setup_nested_conflicts_from_rename_rename &&
 	(
 		cd nested_conflicts_from_rename_rename &&
@@ -1367,7 +1394,7 @@ test_expect_success 'check nested conflicts from rename/rename(2to1)' '
 		git checkout L^0 &&
 
 		# Merge must fail; there is a conflict
-		test_must_fail git merge -s recursive R^0 &&
+		test_must_fail git merge -s $strategy R^0 &&
 
 		# Make sure the index has the right number of entries
 		git ls-files -s >out &&
@@ -1445,14 +1472,14 @@ test_setup_rename_rename_1_to_2_binary () {
 	)
 }
 
-test_expect_success 'rename/rename(1to2) with a binary file' '
+test_expect_success "($strategy) rename/rename(1to2) with a binary file" '
 	test_setup_rename_rename_1_to_2_binary &&
 	(
 		cd rename_rename_1_to_2_binary &&
 
 		git checkout A^0 &&
 
-		test_must_fail git merge -s recursive B^0 &&
+		test_must_fail git merge -s $strategy B^0 &&
 
 		# Make sure the index has the right number of entries
 		git ls-files -s >actual &&

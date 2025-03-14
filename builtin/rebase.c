@@ -17,6 +17,7 @@
 #include "cache-tree.h"
 #include "unpack-trees.h"
 #include "lockfile.h"
+#include "log-tree.h"
 #include "parse-options.h"
 #include "commit.h"
 #include "diff.h"
@@ -96,11 +97,12 @@ struct rebase_options {
 	int ignore_date;
 	char *cmd;
 	int allow_empty_message;
-	int rebase_merges, rebase_cousins;
+	int remove_merges;
 	char *strategy, *strategy_opts;
 	struct strbuf git_format_patch_opt;
 	int reschedule_failed_exec;
 	int reapply_cherry_picks;
+	int dont_reset_branches;
 	int fork_point;
 };
 
@@ -282,8 +284,13 @@ static int do_interactive_rebase(struct rebase_options *opts, unsigned flags)
 		strvec_pushf(&make_script_args, "^%s",
 			     oid_to_hex(&opts->restrict_revision->object.oid));
 
+	if (!opts->dont_reset_branches) {
+		load_only_head_decorations(the_repository);
+	}
+
 	ret = sequencer_make_script(the_repository, &todo_list.buf,
 				    make_script_args.nr, make_script_args.v,
+					lookup_commit(the_repository, &opts->orig_head),
 				    flags);
 
 	if (ret)
@@ -320,9 +327,9 @@ static int run_sequencer_rebase(struct rebase_options *opts,
 
 	flags |= opts->keep_empty ? TODO_LIST_KEEP_EMPTY : 0;
 	flags |= abbreviate_commands ? TODO_LIST_ABBREVIATE_CMDS : 0;
-	flags |= opts->rebase_merges ? TODO_LIST_REBASE_MERGES : 0;
-	flags |= opts->rebase_cousins > 0 ? TODO_LIST_REBASE_COUSINS : 0;
+	flags |= opts->remove_merges ? TODO_LIST_REMOVE_MERGES : 0;
 	flags |= opts->root_with_onto ? TODO_LIST_ROOT_WITH_ONTO : 0;
+	flags |= opts->dont_reset_branches ? TODO_LIST_DONT_RESET_BRANCHES : 0;
 	flags |= opts->reapply_cherry_picks ? TODO_LIST_REAPPLY_CHERRY_PICKS : 0;
 	flags |= opts->flags & REBASE_NO_QUIET ? TODO_LIST_WARN_SKIPPED_CHERRY_PICKS : 0;
 
@@ -1037,7 +1044,7 @@ int cmd_rebase(int argc, const char **argv, const char *prefix)
 	enum action action = ACTION_NONE;
 	const char *gpg_sign = NULL;
 	struct string_list exec = STRING_LIST_INIT_NODUP;
-	const char *rebase_merges = NULL;
+	int remove_merges = 0;
 	struct string_list strategy_options = STRING_LIST_INIT_NODUP;
 	struct object_id squash_onto;
 	char *squash_onto_name = NULL;
@@ -1135,10 +1142,10 @@ int cmd_rebase(int argc, const char **argv, const char *prefix)
 			   &options.allow_empty_message,
 			   N_("allow rebasing commits with empty messages"),
 			   PARSE_OPT_HIDDEN),
-		{OPTION_STRING, 'r', "rebase-merges", &rebase_merges,
-			N_("mode"),
-			N_("try to rebase merges instead of skipping them"),
-			PARSE_OPT_OPTARG, NULL, (intptr_t)""},
+		OPT_BOOL_F(0, "remove-merges",
+			   &options.remove_merges,
+			   N_("ommit merge commits from the commit list"),
+			   PARSE_OPT_HIDDEN),
 		OPT_BOOL(0, "fork-point", &options.fork_point,
 			 N_("use 'merge-base --fork-point' to refine upstream")),
 		OPT_STRING('s', "strategy", &options.strategy,
@@ -1152,6 +1159,8 @@ int cmd_rebase(int argc, const char **argv, const char *prefix)
 		OPT_BOOL(0, "reschedule-failed-exec",
 			 &reschedule_failed_exec,
 			 N_("automatically re-schedule any `exec` that fails")),
+		OPT_BOOL(0, "no-reset-branches", &options.dont_reset_branches,
+			 N_("do not reset merged branches to their rewritten heads")),
 		OPT_BOOL(0, "reapply-cherry-picks", &options.reapply_cherry_picks,
 			 N_("apply all changes, even those already present upstream")),
 		OPT_END(),
@@ -1415,16 +1424,10 @@ int cmd_rebase(int argc, const char **argv, const char *prefix)
 		options.cmd = xstrdup(buf.buf);
 	}
 
-	if (rebase_merges) {
-		if (!*rebase_merges)
-			; /* default mode; do nothing */
-		else if (!strcmp("rebase-cousins", rebase_merges))
-			options.rebase_cousins = 1;
-		else if (strcmp("no-rebase-cousins", rebase_merges))
-			die(_("Unknown mode: %s"), rebase_merges);
-		options.rebase_merges = 1;
-		imply_merge(&options, "--rebase-merges");
-	}
+	if (remove_merges) {
+		options.remove_merges = 1;
+	} else
+		imply_merge(&options, "--remove-merges");
 
 	if (options.type == REBASE_APPLY) {
 		if (ignore_whitespace)
@@ -1505,11 +1508,6 @@ int cmd_rebase(int argc, const char **argv, const char *prefix)
 			die(_("Unknown rebase backend: %s"),
 			    options.default_backend);
 	}
-
-	if (options.type == REBASE_MERGE &&
-	    !options.strategy &&
-	    getenv("GIT_TEST_MERGE_ALGORITHM"))
-		options.strategy = xstrdup(getenv("GIT_TEST_MERGE_ALGORITHM"));
 
 	switch (options.type) {
 	case REBASE_MERGE:

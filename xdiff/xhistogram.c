@@ -94,6 +94,7 @@ static int cmp_recs(xrecord_t *r1, xrecord_t *r2)
 
 }
 
+#undef CMP
 #define CMP(i, s1, l1, s2, l2) \
 	(cmp_recs(REC(i->env, s1, l1), REC(i->env, s2, l2)))
 

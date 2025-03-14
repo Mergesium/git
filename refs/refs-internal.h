@@ -530,6 +530,8 @@ typedef struct ref_store *ref_store_init_fn(struct repository *repo,
 					    const char *gitdir,
 					    unsigned int flags);
 
+typedef void ref_store_clear_fn(struct ref_store *refs);
+
 typedef int ref_init_db_fn(struct ref_store *refs, struct strbuf *err);
 
 typedef int ref_transaction_prepare_fn(struct ref_store *refs,
@@ -667,6 +669,7 @@ struct ref_storage_be {
 	struct ref_storage_be *next;
 	const char *name;
 	ref_store_init_fn *init;
+	ref_store_clear_fn *clear;
 	ref_init_db_fn *init_db;
 
 	ref_transaction_prepare_fn *transaction_prepare;
@@ -728,6 +731,8 @@ int parse_loose_ref_contents(const char *buf, struct object_id *oid,
  */
 void base_ref_store_init(struct ref_store *refs, struct repository *repo,
 			 const char *path, const struct ref_storage_be *be);
+
+void base_ref_store_clear(struct ref_store *refs);
 
 /*
  * Support GIT_TRACE_REFS by optionally wrapping the given ref_store instance.

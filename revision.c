@@ -754,7 +754,7 @@ static int check_maybe_different_in_bloom_filter(struct rev_info *revs,
 	if (!revs->repo->objects->commit_graph)
 		return -1;
 
-	if (commit_graph_generation(commit) == GENERATION_NUMBER_INFINITY)
+	if (commit_graph_generation(revs->repo, commit) == GENERATION_NUMBER_INFINITY)
 		return -1;
 
 	filter = get_bloom_filter(revs->repo, commit);
@@ -795,7 +795,7 @@ static int rev_compare_tree(struct rev_info *revs,
 		 * If we are simplifying by decoration, then the commit
 		 * is worth showing if it has a tag pointing at it.
 		 */
-		if (get_name_decoration(&commit->object))
+		if (lookup_decoration(&revs->repo->name_decoration, &commit->object))
 			return REV_TREE_DIFFERENT;
 		/*
 		 * A commit that is not pointed by a tag is uninteresting
@@ -1168,7 +1168,8 @@ static int process_parents(struct rev_info *revs, struct commit *commit,
 					break;
 				continue;
 			}
-			return -1;
+			// return -1;
+			continue; // On missing commit, try to find others.
 		}
 		if (revs->sources) {
 			char **slot = revision_sources_at(revs->sources, p);
@@ -1500,7 +1501,12 @@ static void add_rev_cmdline(struct rev_info *revs,
 	info->rev[nr].flags = flags;
 	info->nr++;
 }
-
+static void free_rev_cmdline(struct rev_info *revs)
+{
+	for (unsigned int i = 0; i < revs->cmdline.nr; i++)
+		free(revs->cmdline.rev[i].name);
+	free(revs->cmdline.rev);
+}
 static void add_rev_cmdline_list(struct rev_info *revs,
 				 struct commit_list *commit_list,
 				 int whence,
@@ -1843,6 +1849,7 @@ void repo_init_revisions(struct repository *r,
 	revs->max_count = -1;
 	revs->max_parents = -1;
 	revs->expand_tabs_in_log = -1;
+	revs->first_parent_only = 1;
 
 	revs->commit_format = CMIT_FMT_DEFAULT;
 	revs->expand_tabs_in_log_default = 8;
@@ -2230,8 +2237,9 @@ static int handle_revision_opt(struct rev_info *revs, int argc, const char **arg
 	} else if ((argcount = parse_long_opt("until", argv, &optarg))) {
 		revs->min_age = approxidate(optarg);
 		return argcount;
-	} else if (!strcmp(arg, "--first-parent")) {
-		revs->first_parent_only = 1;
+	} else if (!strcmp(arg, "--no-first-parent")) {
+		revs->first_parent_only = 0;
+		revs->merges_imply_patch = 0;
 	} else if (!strcmp(arg, "--exclude-first-parent-only")) {
 		revs->exclude_first_parent_only = 1;
 	} else if (!strcmp(arg, "--ancestry-path")) {
@@ -2367,10 +2375,8 @@ static int handle_revision_opt(struct rev_info *revs, int argc, const char **arg
 		if (!strcmp(optarg, "on-disk"))
 			revs->keep_pack_cache_flags |= ON_DISK_KEEP_PACKS;
 	} else if (!strcmp(arg, "-r")) {
-		revs->diff = 1;
 		revs->diffopt.flags.recursive = 1;
 	} else if (!strcmp(arg, "-t")) {
-		revs->diff = 1;
 		revs->diffopt.flags.recursive = 1;
 		revs->diffopt.flags.tree_in_recursive = 1;
 	} else if ((argcount = diff_merges_parse_opts(revs, argv))) {
@@ -2466,7 +2472,6 @@ static int handle_revision_opt(struct rev_info *revs, int argc, const char **arg
 	} else if (!strcmp(arg, "--no-abbrev-commit")) {
 		revs->abbrev_commit = 0;
 	} else if (!strcmp(arg, "--full-diff")) {
-		revs->diff = 1;
 		revs->full_diff = 1;
 	} else if (!strcmp(arg, "--show-pulls")) {
 		revs->show_pulls = 1;
@@ -2729,6 +2734,12 @@ int setup_revisions(int argc, const char **argv, struct rev_info *revs, struct s
 	struct strvec prune_data = STRVEC_INIT;
 	int seen_end_of_options = 0;
 
+	/* Where should revisions be cleared ? */
+	revs->cmdline.alloc = revs->cmdline.nr = 0;
+	revs->cmdline.rev = NULL;
+	revs->pending.alloc = revs->pending.nr = 0;
+	revs->pending.objects = NULL;
+
 	/* First, search for "--" */
 	if (opt && opt->assume_dashdash) {
 		seen_dashdash = 1;
@@ -2849,16 +2860,6 @@ int setup_revisions(int argc, const char **argv, struct rev_info *revs, struct s
 		add_pending_object_with_mode(revs, object, revs->def, oc.mode);
 	}
 
-	/* Did the user ask for any diff output? Run the diff! */
-	if (revs->diffopt.output_format & ~DIFF_FORMAT_NO_OUTPUT)
-		revs->diff = 1;
-
-	/* Pickaxe, diff-filter and rename following need diffs */
-	if ((revs->diffopt.pickaxe_opts & DIFF_PICKAXE_KINDS_MASK) ||
-	    revs->diffopt.filter ||
-	    revs->diffopt.flags.follow_renames)
-		revs->diff = 1;
-
 	if (revs->diffopt.objfind)
 		revs->simplify_history = 0;
 
@@ -2922,7 +2923,22 @@ int setup_revisions(int argc, const char **argv, struct rev_info *revs, struct s
 
 	return left;
 }
-
+void clear_revisions(struct rev_info *revs)
+{
+	clear_rev_cmdline(revs);
+	object_array_clear(&revs->pending);
+	// free(revs->pending);
+	diff_free(&revs->diffopt);
+}
+void free_revisions(struct rev_info *revs)
+{
+	free_rev_cmdline(revs);
+	clear_revisions(revs);
+	if (revs->mailmap) {
+		clear_mailmap(revs->mailmap);
+		free(revs->mailmap);
+	}
+}
 static void add_child(struct rev_info *revs, struct commit *parent, struct commit *child)
 {
 	struct commit_list *l = xcalloc(1, sizeof(*l));
@@ -3384,7 +3400,7 @@ static void explore_to_depth(struct rev_info *revs,
 	struct topo_walk_info *info = revs->topo_walk_info;
 	struct commit *c;
 	while ((c = prio_queue_peek(&info->explore_queue)) &&
-	       commit_graph_generation(c) >= gen_cutoff)
+	       commit_graph_generation(revs->repo, c) >= gen_cutoff)
 		explore_walk_step(revs);
 }
 
@@ -3402,7 +3418,7 @@ static void indegree_walk_step(struct rev_info *revs)
 
 	count_indegree_walked++;
 
-	explore_to_depth(revs, commit_graph_generation(c));
+	explore_to_depth(revs, commit_graph_generation(revs->repo, c));
 
 	for (p = c->parents; p; p = p->next) {
 		struct commit *parent = p->item;
@@ -3429,7 +3445,7 @@ static void compute_indegrees_to_depth(struct rev_info *revs,
 	struct topo_walk_info *info = revs->topo_walk_info;
 	struct commit *c;
 	while ((c = prio_queue_peek(&info->indegree_queue)) &&
-	       commit_graph_generation(c) >= gen_cutoff)
+	       commit_graph_generation(revs->repo, c) >= gen_cutoff)
 		indegree_walk_step(revs);
 }
 
@@ -3477,7 +3493,10 @@ static void init_topo_walk(struct rev_info *revs)
 	}
 
 	info->explore_queue.compare = compare_commits_by_gen_then_commit_date;
+	info->explore_queue.cb_data = revs->repo;
 	info->indegree_queue.compare = compare_commits_by_gen_then_commit_date;
+	info->indegree_queue.cb_data = revs->repo;
+
 
 	info->min_generation = GENERATION_NUMBER_INFINITY;
 	for (list = revs->commits; list; list = list->next) {
@@ -3490,7 +3509,7 @@ static void init_topo_walk(struct rev_info *revs)
 		test_flag_and_insert(&info->explore_queue, c, TOPO_WALK_EXPLORED);
 		test_flag_and_insert(&info->indegree_queue, c, TOPO_WALK_INDEGREE);
 
-		generation = commit_graph_generation(c);
+		generation = commit_graph_generation(revs->repo, c);
 		if (generation < info->min_generation)
 			info->min_generation = generation;
 
@@ -3558,7 +3577,7 @@ static void expand_topo_walk(struct rev_info *revs, struct commit *commit)
 		if (repo_parse_commit_gently(revs->repo, parent, 1) < 0)
 			continue;
 
-		generation = commit_graph_generation(parent);
+		generation = commit_graph_generation(revs->repo, parent);
 		if (generation < info->min_generation) {
 			info->min_generation = generation;
 			compute_indegrees_to_depth(revs, info->min_generation);
@@ -3578,15 +3597,19 @@ static void expand_topo_walk(struct rev_info *revs, struct commit *commit)
 int prepare_revision_walk(struct rev_info *revs)
 {
 	int i;
-	struct object_array old_pending;
+	struct object_array requested = revs->pending;
 	struct commit_list **next = &revs->commits;
 
-	memcpy(&old_pending, &revs->pending, sizeof(old_pending));
+#if TRACE
+		fprintf(stderr, _("%s at %s:%i     requested %i\n"), __FUNCTION__, __FILE__, __LINE__,
+			requested.nr);
+#endif
+//	memcpy(&old_pending, &revs->pending, sizeof(old_pending));
 	revs->pending.nr = 0;
 	revs->pending.alloc = 0;
 	revs->pending.objects = NULL;
-	for (i = 0; i < old_pending.nr; i++) {
-		struct object_array_entry *e = old_pending.objects + i;
+	for (i = 0; i < requested.nr; i++) {
+		struct object_array_entry *e = requested.objects + i;
 		struct commit *commit = handle_commit(revs, e);
 		if (commit) {
 			if (!(commit->object.flags & SEEN)) {
@@ -3595,7 +3618,10 @@ int prepare_revision_walk(struct rev_info *revs)
 			}
 		}
 	}
-	object_array_clear(&old_pending);
+	object_array_clear(&revs->pending);
+	revs->pending = requested;
+	assert(revs->pending.objects == requested.objects &&
+		"Must return with the same list as called to the outer loop");
 
 	/* Signal whether we need per-parent treesame decoration */
 	if (revs->simplify_merges ||
@@ -3693,7 +3719,7 @@ int rewrite_parents(struct rev_info *revs, struct commit *commit,
 		case rewrite_one_ok:
 			break;
 		case rewrite_one_noparents:
-			*pp = parent->next;
+			pop_commit(pp);
 			continue;
 		case rewrite_one_error:
 			return -1;
