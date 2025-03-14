@@ -27,7 +27,7 @@ int cmd_merge_file(int argc, const char **argv, const char *prefix)
 {
 	const char *names[3] = { NULL, NULL, NULL };
 	mmfile_t mmfs[3];
-	mmbuffer_t result = {NULL, 0};
+	ll_result_t result = {0};
 	xmparam_t xmp = {{0}};
 	int ret = 0, i = 0, to_stdout = 0;
 	int quiet = 0;
@@ -88,9 +88,9 @@ int cmd_merge_file(int argc, const char **argv, const char *prefix)
 					argv[i]);
 	}
 
-	xmp.ancestor = names[1];
-	xmp.file1 = names[0];
-	xmp.file2 = names[2];
+	xmp.labels[XMP_LABEL_ANCESTOR] = names[1];
+	xmp.labels[XMP_LABEL_HEAD] = names[0];
+	xmp.labels[XMP_LABEL_BRANCH] = names[2];
 	ret = xdl_merge(mmfs + 1, mmfs + 0, mmfs + 2, &xmp, &result);
 
 	for (i = 0; i < 3; i++)
@@ -104,12 +104,12 @@ int cmd_merge_file(int argc, const char **argv, const char *prefix)
 		if (!f)
 			ret = error_errno("Could not open %s for writing",
 					  filename);
-		else if (result.size &&
-			 fwrite(result.ptr, result.size, 1, f) != 1)
+		else if (result.content.size &&
+			 fwrite(result.content.ptr, result.content.size, 1, f) != 1)
 			ret = error_errno("Could not write to %s", filename);
 		else if (fclose(f))
 			ret = error_errno("Could not close %s", filename);
-		free(result.ptr);
+		free(result.content.ptr);
 		free(fpath);
 	}
 

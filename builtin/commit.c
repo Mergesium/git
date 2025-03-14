@@ -189,22 +189,12 @@ static int opt_parse_rename_score(const struct option *opt, const char *arg, int
 	return 0;
 }
 
-static void determine_whence(struct wt_status *s)
-{
-	if (file_exists(git_path_merge_head(the_repository)))
-		whence = FROM_MERGE;
-	else if (!sequencer_determine_whence(the_repository, &whence))
-		whence = FROM_COMMIT;
-	if (s)
-		s->whence = whence;
-}
-
 static void status_init_config(struct wt_status *s, config_fn_t fn)
 {
 	wt_status_prepare(the_repository, s);
 	init_diff_ui_defaults();
 	git_config(fn, s);
-	determine_whence(s);
+	whence = determine_whence(s);
 	s->hints = advice_enabled(ADVICE_STATUS_HINTS); /* must come after git_config() */
 }
 

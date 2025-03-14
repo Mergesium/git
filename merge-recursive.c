@@ -14,12 +14,12 @@
 #include "cache-tree.h"
 #include "commit.h"
 #include "commit-reach.h"
-#include "config.h"
 #include "diff.h"
 #include "diffcore.h"
 #include "dir.h"
 #include "ll-merge.h"
 #include "lockfile.h"
+#include "merge.h"
 #include "object-store.h"
 #include "repository.h"
 #include "revision.h"
@@ -29,7 +29,6 @@
 #include "tag.h"
 #include "tree-walk.h"
 #include "unpack-trees.h"
-#include "xdiff-interface.h"
 
 struct merge_options_internal {
 	int call_depth;
@@ -154,9 +153,9 @@ static void collision_init(struct hashmap *map)
 
 static void flush_output(struct merge_options *opt)
 {
-	if (opt->buffer_output < 2 && opt->obuf.len) {
-		fputs(opt->obuf.buf, stdout);
-		strbuf_reset(&opt->obuf);
+	if (opt->oc.bo.buffer_output < 2 && opt->oc.bo.obuf.len) {
+		fputs(opt->oc.bo.obuf.buf, stdout);
+		strbuf_reset(&opt->oc.bo.obuf);
 	}
 }
 
@@ -165,20 +164,20 @@ static int err(struct merge_options *opt, const char *err, ...)
 {
 	va_list params;
 
-	if (opt->buffer_output < 2)
+	if (opt->oc.bo.buffer_output < 2)
 		flush_output(opt);
 	else {
-		strbuf_complete(&opt->obuf, '\n');
-		strbuf_addstr(&opt->obuf, "error: ");
+		strbuf_complete(&opt->oc.bo.obuf, '\n');
+		strbuf_addstr(&opt->oc.bo.obuf, "error: ");
 	}
 	va_start(params, err);
-	strbuf_vaddf(&opt->obuf, err, params);
+	strbuf_vaddf(&opt->oc.bo.obuf, err, params);
 	va_end(params);
-	if (opt->buffer_output > 1)
-		strbuf_addch(&opt->obuf, '\n');
+	if (opt->oc.bo.buffer_output > 1)
+		strbuf_addch(&opt->oc.bo.obuf, '\n');
 	else {
-		error("%s", opt->obuf.buf);
-		strbuf_reset(&opt->obuf);
+		error("%s", opt->oc.bo.obuf.buf);
+		strbuf_reset(&opt->oc.bo.obuf);
 	}
 
 	return -1;
@@ -311,8 +310,8 @@ static inline void setup_rename_conflict_info(enum rename_type rename_type,
 
 static int show(struct merge_options *opt, int v)
 {
-	return (!opt->priv->call_depth && opt->verbosity >= v) ||
-		opt->verbosity >= 5;
+	return ((!opt->priv->call_depth && opt->oc.bo.verbosity >= v) ||
+		opt->oc.bo.verbosity >= 5);
 }
 
 __attribute__((format (printf, 3, 4)))
@@ -323,14 +322,14 @@ static void output(struct merge_options *opt, int v, const char *fmt, ...)
 	if (!show(opt, v))
 		return;
 
-	strbuf_addchars(&opt->obuf, ' ', opt->priv->call_depth * 2);
+	strbuf_addchars(&opt->oc.bo.obuf, ' ', opt->priv->call_depth * 2);
 
 	va_start(ap, fmt);
-	strbuf_vaddf(&opt->obuf, fmt, ap);
+	strbuf_vaddf(&opt->oc.bo.obuf, fmt, ap);
 	va_end(ap);
 
-	strbuf_addch(&opt->obuf, '\n');
-	if (!opt->buffer_output)
+	strbuf_addch(&opt->oc.bo.obuf, '\n');
+	if (!opt->oc.bo.buffer_output)
 		flush_output(opt);
 }
 
@@ -340,23 +339,23 @@ static void repo_output_commit_title(struct merge_options *opt,
 {
 	struct merge_remote_desc *desc;
 
-	strbuf_addchars(&opt->obuf, ' ', opt->priv->call_depth * 2);
+	strbuf_addchars(&opt->oc.bo.obuf, ' ', opt->priv->call_depth * 2);
 	desc = merge_remote_util(commit);
 	if (desc)
-		strbuf_addf(&opt->obuf, "virtual %s\n", desc->name);
+		strbuf_addf(&opt->oc.bo.obuf, "virtual %s\n", desc->name);
 	else {
-		strbuf_repo_add_unique_abbrev(&opt->obuf, repo,
+		strbuf_repo_add_unique_abbrev(&opt->oc.bo.obuf, repo,
 					      &commit->object.oid,
 					      DEFAULT_ABBREV);
-		strbuf_addch(&opt->obuf, ' ');
+		strbuf_addch(&opt->oc.bo.obuf, ' ');
 		if (repo_parse_commit(repo, commit) != 0)
-			strbuf_addstr(&opt->obuf, _("(bad commit)\n"));
+			strbuf_addstr(&opt->oc.bo.obuf, _("(bad commit)\n"));
 		else {
 			const char *title;
 			const char *msg = repo_get_commit_buffer(repo, commit, NULL);
 			int len = find_commit_subject(msg, &title);
 			if (len)
-				strbuf_addf(&opt->obuf, "%.*s\n", len, title);
+				strbuf_addf(&opt->oc.bo.obuf, "%.*s\n", len, title);
 			repo_unuse_commit_buffer(repo, commit, msg);
 		}
 	}
@@ -914,6 +913,7 @@ static int make_room_for_path(struct merge_options *opt, const char *path)
 	/*
 	 * Do not unlink a file in the work tree if we are not
 	 * tracking it.
+	 * TODO: Is it a bug that this check is done after unlinking df_path above?
 	 */
 	if (would_lose_untracked(opt, path))
 		return err(opt, _("refusing to lose untracked file at '%s'"),
@@ -1036,8 +1036,8 @@ struct merge_file_info {
 		 merge:1;
 };
 
-static int merge_3way(struct merge_options *opt,
-		      mmbuffer_t *result_buf,
+static enum ll_merge_result merge_3way(struct merge_options *opt,
+		      ll_result_t *result,
 		      const struct diff_filespec *o,
 		      const struct diff_filespec *a,
 		      const struct diff_filespec *b,
@@ -1047,18 +1047,18 @@ static int merge_3way(struct merge_options *opt,
 {
 	mmfile_t orig, src1, src2;
 	struct ll_merge_options ll_opts = {0};
-	char *base, *name1, *name2;
+	char *tofree[3];
 	enum ll_merge_result merge_status;
 
-	ll_opts.renormalize = opt->renormalize;
+	ll_opts.renormalize = opt->xc->renormalize;
 	ll_opts.extra_marker_size = extra_marker_size;
-	ll_opts.xdl_opts = opt->xdl_opts;
+	ll_opts.xdl_opts = opt->xc->xdl_opts;
 
 	if (opt->priv->call_depth) {
 		ll_opts.virtual_ancestor = 1;
 		ll_opts.variant = 0;
 	} else {
-		switch (opt->recursive_variant) {
+		switch (opt->xc->variant) {
 		case MERGE_VARIANT_OURS:
 			ll_opts.variant = XDL_MERGE_FAVOR_OURS;
 			break;
@@ -1073,37 +1073,43 @@ static int merge_3way(struct merge_options *opt,
 
 	assert(a->path && b->path && o->path && opt->ancestor);
 	if (strcmp(a->path, b->path) || strcmp(a->path, o->path) != 0) {
-		base  = mkpathdup("%s:%s", opt->ancestor, o->path);
-		name1 = mkpathdup("%s:%s", branch1, a->path);
-		name2 = mkpathdup("%s:%s", branch2, b->path);
+		ll_opts.labels[XMP_LABEL_ANCESTOR] =
+						tofree[0] =	mkpathdup("%s:%s", opt->ancestor, o->path);
+		ll_opts.labels[XMP_LABEL_HEAD] =
+						tofree[1] =	mkpathdup("%s:%s", branch1, a->path);
+		ll_opts.labels[XMP_LABEL_BRANCH] =
+						tofree[2] =	mkpathdup("%s:%s", branch2, b->path);
 	} else {
-		base  = mkpathdup("%s", opt->ancestor);
-		name1 = mkpathdup("%s", branch1);
-		name2 = mkpathdup("%s", branch2);
+		ll_opts.labels[XMP_LABEL_ANCESTOR] =
+						tofree[0] =	mkpathdup("%s", opt->ancestor);
+		ll_opts.labels[XMP_LABEL_HEAD] =
+						tofree[1] =	mkpathdup("%s", branch1);
+		ll_opts.labels[XMP_LABEL_BRANCH] =
+						tofree[2] =	mkpathdup("%s", branch2);
 	}
 
-	read_mmblob(&orig, &o->oid);
-	read_mmblob(&src1, &a->oid);
-	read_mmblob(&src2, &b->oid);
+	read_mmblob_deprecated(&orig, &o->oid);
+	read_mmblob_deprecated(&src1, &a->oid);
+	read_mmblob_deprecated(&src2, &b->oid);
 
-	/*
-	 * FIXME: Using a->path for normalization rules in ll_merge could be
-	 * wrong if we renamed from a->path to b->path.  We should use the
-	 * target path for where the file will be written.
-	 */
-	merge_status = ll_merge(result_buf, a->path, &orig, base,
-				&src1, name1, &src2, name2,
+	merge_status = ll_merge(result, &orig,
+				&src1, &src2,
 				opt->repo->index, &ll_opts);
-	if (merge_status == LL_MERGE_BINARY_CONFLICT)
-		warning("Cannot merge binary files: %s (%s vs. %s)",
-			a->path, name1, name2);
+	if (merge_status >= LL_MERGE_UNSUPPORTED)
+		warning("Cannot merge (binary files?): %s (%s vs. %s)",
+			a->path, ll_opts.labels[XMP_LABEL_HEAD],
+			ll_opts.labels[XMP_LABEL_BRANCH]);
 
-	free(base);
-	free(name1);
-	free(name2);
-	free(orig.ptr);
-	free(src1.ptr);
-	free(src2.ptr);
+	for (int i = 0; i < ARRAY_SIZE(tofree); ++i)
+		free(tofree[i]);
+	free_mmfile(&orig);
+	free_mmfile(&src1);
+	free_mmfile(&src2);
+	/* NEEDSWORK: Transient vs permanent failure.
+	 * There should be a distinction between transient errors like
+	 * this merge should work but failed (eg, OOM) and, permanent ones like
+	 * this binary/directory/etc format is not supported with this config.
+	 */
 	return merge_status;
 }
 
@@ -1368,27 +1374,34 @@ static int merge_mode_and_contents(struct merge_options *opt,
 		else if (oideq(&b->oid, &o->oid))
 			oidcpy(&result->blob.oid, &a->oid);
 		else if (S_ISREG(a->mode)) {
-			mmbuffer_t result_buf;
-			int ret = 0, merge_status;
+			/*
+			* FIXME: Using a->path for normalization rules in ll_merge could be
+			* wrong if we renamed from a->path to b->path.  We should use the
+			* target path for where the file will be written.
+			*/
+			ll_result_t result_buf;
+			int ret = 0;
+			enum ll_merge_result merge_status;
 
+			result_buf.path = a->path;
 			merge_status = merge_3way(opt, &result_buf, o, a, b,
 						  branch1, branch2,
 						  extra_marker_size);
 
-			if ((merge_status < 0) || !result_buf.ptr)
+			if ((merge_status == LL_MERGE_ERROR) || !result_buf.content.ptr)
 				ret = err(opt, _("Failed to execute internal merge"));
 
 			if (!ret &&
-			    write_object_file(result_buf.ptr, result_buf.size,
+			    write_object_file(result_buf.content.ptr, result_buf.content.size,
 					      OBJ_BLOB, &result->blob.oid))
 				ret = err(opt, _("Unable to add %s to database"),
 					  a->path);
 
-			free(result_buf.ptr);
+			free(result_buf.content.ptr);
 			if (ret)
 				return ret;
 			/* FIXME: bug, what if modes didn't match? */
-			result->clean = (merge_status == 0);
+			result->clean = (merge_status == LL_MERGE_OK);
 		} else if (S_ISGITLINK(a->mode)) {
 			result->clean = merge_submodule(opt, &result->blob.oid,
 							o->path,
@@ -1396,7 +1409,7 @@ static int merge_mode_and_contents(struct merge_options *opt,
 							&a->oid,
 							&b->oid);
 		} else if (S_ISLNK(a->mode)) {
-			switch (opt->recursive_variant) {
+			switch (opt->xc->variant) {
 			case MERGE_VARIANT_NORMAL:
 				oidcpy(&result->blob.oid, &a->oid);
 				if (!oideq(&a->oid, &b->oid))
@@ -3291,7 +3304,7 @@ static int process_entry(struct merge_options *opt,
 			 const char *path, struct stage_data *entry)
 {
 	int clean_merge = 1;
-	int normalize = opt->renormalize;
+	int normalize = opt->xc->renormalize;
 
 	struct diff_filespec *o = &entry->stages[1];
 	struct diff_filespec *a = &entry->stages[2];
@@ -3478,11 +3491,11 @@ static int merge_trees_internal(struct merge_options *opt,
 	struct index_state *istate = opt->repo->index;
 	int code, clean;
 
-	if (opt->subtree_shift) {
+	if (opt->xc->subtree_shift) {
 		merge = shift_tree_object(opt->repo, head, merge,
-					  opt->subtree_shift);
+					  opt->xc->subtree_shift);
 		merge_base = shift_tree_object(opt->repo, head, merge_base,
-					       opt->subtree_shift);
+					       opt->xc->subtree_shift);
 	}
 
 	if (oideq(&merge_base->object.oid, &merge->object.oid)) {
@@ -3708,13 +3721,13 @@ static int merge_start(struct merge_options *opt, struct tree *head)
 	assert(opt->rename_score >= 0 && opt->rename_score <= MAX_SCORE);
 	assert(opt->show_rename_progress >= 0 && opt->show_rename_progress <= 1);
 
-	assert(opt->xdl_opts >= 0);
-	assert(opt->recursive_variant >= MERGE_VARIANT_NORMAL &&
-	       opt->recursive_variant <= MERGE_VARIANT_THEIRS);
+	assert(opt->xc->xdl_opts >= 0);
+	assert(opt->xc->variant >= MERGE_VARIANT_NORMAL &&
+	       opt->xc->variant <= MERGE_VARIANT_THEIRS);
 
-	assert(opt->verbosity >= 0 && opt->verbosity <= 5);
-	assert(opt->buffer_output <= 2);
-	assert(opt->obuf.len == 0);
+	assert(opt->oc.bo.verbosity >= 0 && opt->oc.bo.verbosity <= 5);
+	assert(opt->oc.bo.buffer_output <= 2);
+	assert(opt->oc.bo.obuf.len == 0);
 
 	assert(opt->priv == NULL);
 
@@ -3738,15 +3751,15 @@ static int merge_start(struct merge_options *opt, struct tree *head)
 static void merge_finalize(struct merge_options *opt)
 {
 	flush_output(opt);
-	if (!opt->priv->call_depth && opt->buffer_output < 2)
-		strbuf_release(&opt->obuf);
+	if (!opt->priv->call_depth && opt->oc.bo.buffer_output < 2)
+		strbuf_release(&opt->oc.bo.obuf);
 	if (show(opt, 2))
 		diff_warn_rename_limit("merge.renamelimit",
 				       opt->priv->needed_rename_limit, 0);
 	FREE_AND_NULL(opt->priv);
 }
 
-int merge_trees(struct merge_options *opt,
+int merge_recursive_trees(struct merge_options *opt,
 		struct tree *head,
 		struct tree *merge,
 		struct tree *merge_base)
@@ -3764,13 +3777,49 @@ int merge_trees(struct merge_options *opt,
 	return clean;
 }
 
+enum ll_merge_result merge_recursive_wrap(const struct merge_options_common *oc,
+		    struct merge_xopts_common *xc,
+		    struct commit *head_commit,
+		    struct commit_list *remoteheads)
+{
+	struct commit *branch = NULL;
+	struct commit_list *common = NULL;
+
+	if (remoteheads && !remoteheads->next) {
+		branch = remoteheads->item;
+		common = repo_get_merge_bases(oc->repo, head_commit, branch);
+	}
+
+	assert(remoteheads);
+	assert(!remoteheads->next);
+
+	struct commit *result;
+	struct merge_options opt = MERGE_RECURSIVE_OPTIONS_INIT;
+
+	enum ll_merge_result common_res =
+		merge_common_scenarios_multibase(oc, xc, head_commit, remoteheads, common);
+	if (common_res != LL_MERGE_CONFLICTS_UNRESOLVED)
+		return common_res;
+
+	init_merge_recursive_options(&opt, oc, xc);
+	opt.oc = *oc;
+
+	/* Arguments and their derivatives */
+	opt.branch1 = oc->head_label;
+	opt.branch2 = merge_remote_util(branch)->name;
+
+	int clean = merge_recursive(&opt, head_commit, branch, common, &result);
+	return ll_result_from_clean(clean);
+}
+
 int merge_recursive(struct merge_options *opt,
 		    struct commit *h1,
 		    struct commit *h2,
-		    struct commit_list *merge_bases,
+		    struct commit_list *common,
 		    struct commit **result)
 {
 	int clean;
+	struct commit_list *merge_bases;
 
 	assert(opt->ancestor == NULL ||
 	       !strcmp(opt->ancestor, "constructed merge base"));
@@ -3780,9 +3829,11 @@ int merge_recursive(struct merge_options *opt,
 
 	if (merge_start(opt, repo_get_commit_tree(opt->repo, h1)))
 		return -1;
+
+	merge_bases = reverse_commit_list(common);
+
 	clean = merge_recursive_internal(opt, h1, h2, merge_bases, result);
 	merge_finalize(opt);
-
 	return clean;
 }
 
@@ -3850,12 +3901,8 @@ int merge_recursive_generic(struct merge_options *opt,
 static void merge_recursive_config(struct merge_options *opt)
 {
 	char *value = NULL;
-	int renormalize = 0;
-	git_config_get_int("merge.verbosity", &opt->verbosity);
 	git_config_get_int("diff.renamelimit", &opt->rename_limit);
 	git_config_get_int("merge.renamelimit", &opt->rename_limit);
-	git_config_get_bool("merge.renormalize", &renormalize);
-	opt->renormalize = renormalize;
 	if (!git_config_get_string("diff.renames", &value)) {
 		opt->detect_renames = git_config_rename("diff.renames", value);
 		free(value);
@@ -3876,74 +3923,14 @@ static void merge_recursive_config(struct merge_options *opt)
 		} /* avoid erroring on values from future versions of git */
 		free(value);
 	}
-	git_config(git_xmerge_config, NULL);
 }
 
-void init_merge_options(struct merge_options *opt,
-			struct repository *repo)
-{
-	const char *merge_verbosity;
-	memset(opt, 0, sizeof(struct merge_options));
-
-	opt->repo = repo;
-
-	opt->detect_renames = -1;
-	opt->detect_directory_renames = MERGE_DIRECTORY_RENAMES_CONFLICT;
-	opt->rename_limit = -1;
-
-	opt->verbosity = 2;
-	opt->buffer_output = 1;
-	strbuf_init(&opt->obuf, 0);
-
-	opt->renormalize = 0;
-
-	merge_recursive_config(opt);
-	merge_verbosity = getenv("GIT_MERGE_VERBOSITY");
-	if (merge_verbosity)
-		opt->verbosity = strtol(merge_verbosity, NULL, 10);
-	if (opt->verbosity >= 5)
-		opt->buffer_output = 0;
-}
-
-int parse_merge_opt(struct merge_options *opt, const char *s)
+int parse_merge_recursive_opt(struct merge_options *opt, const char *s)
 {
 	const char *arg;
-
-	if (!s || !*s)
-		return -1;
-	if (!strcmp(s, "ours"))
-		opt->recursive_variant = MERGE_VARIANT_OURS;
-	else if (!strcmp(s, "theirs"))
-		opt->recursive_variant = MERGE_VARIANT_THEIRS;
-	else if (!strcmp(s, "subtree"))
-		opt->subtree_shift = "";
-	else if (skip_prefix(s, "subtree=", &arg))
-		opt->subtree_shift = arg;
-	else if (!strcmp(s, "patience"))
-		opt->xdl_opts = DIFF_WITH_ALG(opt, PATIENCE_DIFF);
-	else if (!strcmp(s, "histogram"))
-		opt->xdl_opts = DIFF_WITH_ALG(opt, HISTOGRAM_DIFF);
-	else if (skip_prefix(s, "diff-algorithm=", &arg)) {
-		long value = parse_algorithm_value(arg);
-		if (value < 0)
-			return -1;
-		/* clear out previous settings */
-		DIFF_XDL_CLR(opt, NEED_MINIMAL);
-		opt->xdl_opts &= ~XDF_DIFF_ALGORITHM_MASK;
-		opt->xdl_opts |= value;
-	}
-	else if (!strcmp(s, "ignore-space-change"))
-		DIFF_XDL_SET(opt, IGNORE_WHITESPACE_CHANGE);
-	else if (!strcmp(s, "ignore-all-space"))
-		DIFF_XDL_SET(opt, IGNORE_WHITESPACE);
-	else if (!strcmp(s, "ignore-space-at-eol"))
-		DIFF_XDL_SET(opt, IGNORE_WHITESPACE_AT_EOL);
-	else if (!strcmp(s, "ignore-cr-at-eol"))
-		DIFF_XDL_SET(opt, IGNORE_CR_AT_EOL);
-	else if (!strcmp(s, "renormalize"))
-		opt->renormalize = 1;
-	else if (!strcmp(s, "no-renormalize"))
-		opt->renormalize = 0;
+	int common_res = parse_merge_common_opt(opt->xc, s);
+	if (common_res)
+		return common_res > 0 ? 0 : common_res;
 	else if (!strcmp(s, "no-renames"))
 		opt->detect_renames = 0;
 	else if (!strcmp(s, "find-renames")) {
@@ -3963,4 +3950,35 @@ int parse_merge_opt(struct merge_options *opt, const char *s)
 	else
 		return -1;
 	return 0;
+}
+
+void init_merge_recursive_options(struct merge_options *opt,
+	const struct merge_options_common *oc,
+	struct merge_xopts_common *xc)
+{
+#ifndef NDEBUG
+	struct merge_options no_options = { .xc = xc, };
+	assert(!memcmp(opt, &no_options, sizeof(no_options)) &&
+		"init_merge_recursive_options must be called with zeroed out *opt");
+#endif
+
+	merge_xopts_common_config(xc);
+	opt->detect_renames = -1;
+	opt->detect_directory_renames = MERGE_DIRECTORY_RENAMES_CONFLICT;
+	opt->rename_limit = -1;
+
+	strbuf_init(&opt->oc.bo.obuf, 0);
+	merge_recursive_config(opt);
+
+	assert(oc);
+	opt->oc = *oc;
+	opt->repo = oc->repo;
+	opt->show_rename_progress =
+		oc->show_progress == -1 ? isatty(2) : oc->show_progress;
+	if (oc->subtree_shift)
+		xc->subtree_shift = "";
+
+	for (int x = 0; x < oc->xopts_nr; x++)
+		if (parse_merge_recursive_opt(opt, oc->xopts[x]))
+			die(_("unknown strategy option: -X%s"), oc->xopts[x]);
 }

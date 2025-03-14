@@ -24,11 +24,6 @@ static int fill_mmfile_blob(mmfile_t *f, struct blob *obj)
 	return 0;
 }
 
-static void free_mmfile(mmfile_t *f)
-{
-	free(f->ptr);
-}
-
 static void *three_way_filemerge(struct index_state *istate,
 				 const char *path,
 				 mmfile_t *base,
@@ -37,7 +32,9 @@ static void *three_way_filemerge(struct index_state *istate,
 				 unsigned long *size)
 {
 	enum ll_merge_result merge_status;
-	mmbuffer_t res;
+	ll_result_t res;
+	static const struct ll_merge_options ll_opts = {
+		.labels = {NULL, ".our", ".their", }, };
 
 	/*
 	 * This function is only used by cmd_merge_tree, which
@@ -45,17 +42,18 @@ static void *three_way_filemerge(struct index_state *istate,
 	 * There is no need to worry about a label for the
 	 * common ancestor.
 	 */
-	merge_status = ll_merge(&res, path, base, NULL,
-				our, ".our", their, ".their",
-				istate, NULL);
+	res.path = path;
+	merge_status = ll_merge(&res, base,
+				our, their,
+				istate, &ll_opts);
 	if (merge_status < 0)
 		return NULL;
-	if (merge_status == LL_MERGE_BINARY_CONFLICT)
-		warning("Cannot merge binary files: %s (%s vs. %s)",
-			path, ".our", ".their");
+	if (merge_status == LL_MERGE_UNSUPPORTED)
+		warning("Cannot merge (binary files?): %s (%s vs. %s)",
+			path, ll_opts.labels[XMP_LABEL_HEAD], ll_opts.labels[XMP_LABEL_BRANCH]);
 
-	*size = res.size;
-	return res.ptr;
+	*size = res.content.size;
+	return res.content.ptr;
 }
 
 void *merge_blobs(struct index_state *istate, const char *path,

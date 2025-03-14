@@ -46,3 +46,23 @@ index object, allowing a v5 index to be restored exactly from a tree
 object, whether it contains conflicts or not.
 
 Maintained in the [`index-v5`](./tree/index-v5) branch.
+
+## Refactored merge plumbing
+
+While not technically a feature, the merge command has been refactored to allow
+additional merge strategies to be implemented.
+
+Previously, the ort and recursive merge strategies shared much of the logic,
+eg, the merge-base finding algorithm. Much merge strategy logic was implemented
+in builtin/merge.c rather than merge-recursive.c or merge-ort.c - this assumed
+that all strategies would be closely coupled derivatives of these two
+identical-twin strategies.
+
+The refactored merge.c sources allow new merge strategies that don't share logic
+with either ort or recursive, like some experimental strategies we're working with
+at Mergesium.
+
+Additionally, the "Linked History" and "Merge graph" features introduced above
+can be implemented generically without being tied to any particular strategy.
+
+Maintained in the [`refactor-merge`](./tree/refactor-merge) branch.

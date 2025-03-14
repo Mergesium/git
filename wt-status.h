@@ -182,4 +182,6 @@ int require_clean_work_tree(struct repository *repo,
 			    int ignore_submodules,
 			    int gently);
 
+enum commit_whence determine_whence(struct wt_status *s);
+
 #endif /* STATUS_H */

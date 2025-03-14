@@ -17,6 +17,7 @@
 #include "commit.h"
 #include "lockfile.h"
 #include "merge-ort.h"
+#include "merge.h"
 #include "refs.h"
 #include "revision.h"
 #include "sequencer.h"
@@ -94,9 +95,11 @@ int cmd__fast_rebase(int argc, const char **argv)
 	struct strvec rev_walk_args = STRVEC_INIT;
 	struct rev_info revs;
 	struct commit *commit;
-	struct merge_options merge_opt;
+	struct merge_options_common oc = MERGE_OPTIONS_COMMON_INIT;
+	struct merge_xopts_common xc = MERGE_XOPTS_COMMON_INIT;
+	struct merge_options merge_opt = MERGE_RECURSIVE_OPTIONS_INIT_P;
 	struct tree *next_tree, *base_tree, *head_tree;
-	struct merge_result result;
+	struct merge_ort_result result;
 	struct strbuf reflog_msg = STRBUF_INIT;
 	struct strbuf branch_name = STRBUF_INIT;
 
@@ -145,7 +148,8 @@ int cmd__fast_rebase(int argc, const char **argv)
 	if (prepare_revision_walk(&revs) < 0)
 		return error(_("error preparing revisions"));
 
-	init_merge_options(&merge_opt, the_repository);
+	init_merge_recursive_options(&merge_opt, &oc, &xc);
+	merge_opt.xc = &xc;
 	memset(&result, 0, sizeof(result));
 	merge_opt.show_rename_progress = 1;
 	merge_opt.branch1 = "HEAD";

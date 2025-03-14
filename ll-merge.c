@@ -15,11 +15,10 @@
 struct ll_merge_driver;
 
 typedef enum ll_merge_result (*ll_merge_fn)(const struct ll_merge_driver *,
-			   mmbuffer_t *result,
-			   const char *path,
-			   mmfile_t *orig, const char *orig_name,
-			   mmfile_t *src1, const char *name1,
-			   mmfile_t *src2, const char *name2,
+			   ll_result_t *result,
+			   mmfile_t *orig,
+			   mmfile_t *src1,
+			   mmfile_t *src2,
 			   const struct ll_merge_options *opts,
 			   int marker_size);
 
@@ -50,11 +49,10 @@ void reset_merge_attributes(void)
  * Built-in low-levels
  */
 static enum ll_merge_result ll_binary_merge(const struct ll_merge_driver *drv_unused,
-			   mmbuffer_t *result,
-			   const char *path,
-			   mmfile_t *orig, const char *orig_name,
-			   mmfile_t *src1, const char *name1,
-			   mmfile_t *src2, const char *name2,
+			   ll_result_t *result,
+			   mmfile_t *orig,
+			   mmfile_t *src1,
+			   mmfile_t *src2,
 			   const struct ll_merge_options *opts,
 			   int marker_size)
 {
@@ -71,39 +69,76 @@ static enum ll_merge_result ll_binary_merge(const struct ll_merge_driver *drv_un
 		stolen = orig;
 		ret = LL_MERGE_OK;
 	} else {
-		switch (opts->variant) {
-		default:
-			ret = LL_MERGE_BINARY_CONFLICT;
+		if (src1->size == src2->size &&
+			!memcmp(src1->ptr, src2->ptr, src1->size)) {
 			stolen = src1;
-			break;
-		case XDL_MERGE_FAVOR_OURS:
 			ret = LL_MERGE_OK;
-			stolen = src1;
-			break;
-		case XDL_MERGE_FAVOR_THEIRS:
-			ret = LL_MERGE_OK;
-			stolen = src2;
-			break;
+		} else {
+
+			switch (opts->variant) {
+			default:
+				result->reason = _("unknown-content-type");
+				ret = LL_MERGE_UNSUPPORTED;
+				/* FIXME: Should not return any content.
+				 * ort expects to be able to free the returned result.
+				 * otherwise, t6406 under valgrind finds:
+				 * Conditional jump or move depends on uninitialised value(s)
+				 *    at 0x4C2EDA1: free (in /usr/lib/valgrind/vgpreload_memcheck-amd64-linux.so)
+				 *    by 0x5CF6EC: handle_content_merge (merge-ort.c:1962)
+				 *    by 0x5D4657: process_entry (merge-ort.c:3868)
+				 * When this is fixed, remove the workaround in merge-guided.c
+				 * (search "merge-ort.c:1962")
+				 *
+				 */
+				/* Ie, in guided mode, a binary conflict results in no file,
+				 * since conflict markers cannot be placed.
+				 * The conflicted index will contain the HEAD and Branch versions,
+				 * and manual conflict resolution can use one or both to create the
+				 * merged version.
+				 */
+				if (opts->xdl_opts & XDF_ANY_BINARY_DIFF_UNSUPORTED) {
+					result->content.ptr = NULL;
+					return LL_MERGE_UNSUPPORTED;
+				} else
+					stolen = src1;
+				// return LL_MERGE_UNSUPPORTED;
+				break;
+			case XDL_MERGE_FAVOR_OURS:
+				/* FIXME: This is wrong.
+				 * The OURS/THEIRS favors are about the individual
+				 * conflicts, but this applies it to the entire file.
+				 * The correct outcome is if the files are at all
+				 * different, LL_MERGE_UNSUPPORTED
+				 * Guided strategy sets XDF_ANY_BINARY_DIFF_UNSUPORTED
+				 * to get this outcome, but I'm leaving the other strategies
+				 * unchanged.
+				 */
+				ret = LL_MERGE_OK;
+				stolen = src1;
+				break;
+			case XDL_MERGE_FAVOR_THEIRS:
+				ret = LL_MERGE_OK;
+				stolen = src2;
+				break;
+			}
 		}
 	}
 
-	result->ptr = stolen->ptr;
-	result->size = stolen->size;
+	result->content.ptr = stolen->ptr;
+	result->content.size = stolen->size;
 	stolen->ptr = NULL;
 
 	return ret;
 }
 
 static enum ll_merge_result ll_xdl_merge(const struct ll_merge_driver *drv_unused,
-			mmbuffer_t *result,
-			const char *path,
-			mmfile_t *orig, const char *orig_name,
-			mmfile_t *src1, const char *name1,
-			mmfile_t *src2, const char *name2,
+		    ll_result_t *result,
+			mmfile_t *orig,
+			mmfile_t *src1,
+			mmfile_t *src2,
 			const struct ll_merge_options *opts,
 			int marker_size)
 {
-	enum ll_merge_result ret;
 	xmparam_t xmp;
 	int status;
 	assert(opts);
@@ -115,10 +150,9 @@ static enum ll_merge_result ll_xdl_merge(const struct ll_merge_driver *drv_unuse
 	    buffer_is_binary(src1->ptr, src1->size) ||
 	    buffer_is_binary(src2->ptr, src2->size)) {
 		return ll_binary_merge(drv_unused, result,
-				       path,
-				       orig, orig_name,
-				       src1, name1,
-				       src2, name2,
+				       orig,
+				       src1,
+				       src2,
 				       opts, marker_size);
 	}
 
@@ -126,24 +160,22 @@ static enum ll_merge_result ll_xdl_merge(const struct ll_merge_driver *drv_unuse
 	xmp.level = XDL_MERGE_ZEALOUS;
 	xmp.favor = opts->variant;
 	xmp.xpp.flags = opts->xdl_opts;
+	for (int i = 0; i < ARRAY_SIZE(opts->labels); ++i)
+		xmp.labels[i] = opts->labels[i];
+
 	if (git_xmerge_style >= 0)
 		xmp.style = git_xmerge_style;
 	if (marker_size > 0)
 		xmp.marker_size = marker_size;
-	xmp.ancestor = orig_name;
-	xmp.file1 = name1;
-	xmp.file2 = name2;
 	status = xdl_merge(orig, src1, src2, &xmp, result);
-	ret = (status > 0) ? LL_MERGE_CONFLICT : status;
-	return ret;
+	return ll_result_from_clean(!status);
 }
 
 static enum ll_merge_result ll_union_merge(const struct ll_merge_driver *drv_unused,
-			  mmbuffer_t *result,
-			  const char *path,
-			  mmfile_t *orig, const char *orig_name,
-			  mmfile_t *src1, const char *name1,
-			  mmfile_t *src2, const char *name2,
+			  ll_result_t *result,
+			  mmfile_t *orig,
+			  mmfile_t *src1,
+			  mmfile_t *src2,
 			  const struct ll_merge_options *opts,
 			  int marker_size)
 {
@@ -152,8 +184,8 @@ static enum ll_merge_result ll_union_merge(const struct ll_merge_driver *drv_unu
 	assert(opts);
 	o = *opts;
 	o.variant = XDL_MERGE_FAVOR_UNION;
-	return ll_xdl_merge(drv_unused, result, path,
-			    orig, orig_name, src1, name1, src2, name2,
+	return ll_xdl_merge(drv_unused, result,
+			    orig, src1, src2,
 			    &o, marker_size);
 }
 
@@ -181,11 +213,10 @@ static void create_temp(mmfile_t *src, char *path, size_t len)
  * User defined low-level merge driver support.
  */
 static enum ll_merge_result ll_ext_merge(const struct ll_merge_driver *fn,
-			mmbuffer_t *result,
-			const char *path,
-			mmfile_t *orig, const char *orig_name,
-			mmfile_t *src1, const char *name1,
-			mmfile_t *src2, const char *name2,
+			ll_result_t *result,
+			mmfile_t *orig,
+			mmfile_t *src1,
+			mmfile_t *src2,
 			const struct ll_merge_options *opts,
 			int marker_size)
 {
@@ -196,10 +227,9 @@ static enum ll_merge_result ll_ext_merge(const struct ll_merge_driver *fn,
 	const char *args[] = { NULL, NULL };
 	int status, fd, i;
 	struct stat st;
-	enum ll_merge_result ret;
 	assert(opts);
 
-	sq_quote_buf(&path_sq, path);
+	sq_quote_buf(&path_sq, result->path);
 	dict[0].placeholder = "O"; dict[0].value = temp[0];
 	dict[1].placeholder = "A"; dict[1].value = temp[1];
 	dict[2].placeholder = "B"; dict[2].value = temp[2];
@@ -210,8 +240,8 @@ static enum ll_merge_result ll_ext_merge(const struct ll_merge_driver *fn,
 	if (fn->cmdline == NULL)
 		die("custom merge driver %s lacks command line.", fn->name);
 
-	result->ptr = NULL;
-	result->size = 0;
+	result->content.ptr = NULL;
+	result->content.size = 0;
 	create_temp(orig, temp[0], sizeof(temp[0]));
 	create_temp(src1, temp[1], sizeof(temp[1]));
 	create_temp(src2, temp[2], sizeof(temp[2]));
@@ -226,11 +256,11 @@ static enum ll_merge_result ll_ext_merge(const struct ll_merge_driver *fn,
 		goto bad;
 	if (fstat(fd, &st))
 		goto close_bad;
-	result->size = st.st_size;
-	result->ptr = xmallocz(result->size);
-	if (read_in_full(fd, result->ptr, result->size) != result->size) {
-		FREE_AND_NULL(result->ptr);
-		result->size = 0;
+	result->content.size = st.st_size;
+	result->content.ptr = xmallocz(result->content.size);
+	if (read_in_full(fd, result->content.ptr, result->content.size) != result->content.size) {
+		FREE_AND_NULL(result->content.ptr);
+		result->content.size = 0;
 	}
  close_bad:
 	close(fd);
@@ -239,8 +269,7 @@ static enum ll_merge_result ll_ext_merge(const struct ll_merge_driver *fn,
 		unlink_or_warn(temp[i]);
 	strbuf_release(&cmd);
 	strbuf_release(&path_sq);
-	ret = (status > 0) ? LL_MERGE_CONFLICT : status;
-	return ret;
+	return ll_result_from_clean(!status);
 }
 
 /*
@@ -366,16 +395,20 @@ static void normalize_file(mmfile_t *mm, const char *path, struct index_state *i
 	}
 }
 
-enum ll_merge_result ll_merge(mmbuffer_t *result_buf,
-	     const char *path,
-	     mmfile_t *ancestor, const char *ancestor_label,
-	     mmfile_t *ours, const char *our_label,
-	     mmfile_t *theirs, const char *their_label,
+enum ll_merge_result ll_merge(
+		 ll_result_t *result,
+	     mmfile_t *ancestor,
+	     mmfile_t *ours,
+	     mmfile_t *theirs,
 	     struct index_state *istate,
 	     const struct ll_merge_options *opts)
 {
 	struct attr_check *check = load_merge_attributes();
-	static const struct ll_merge_options default_opts;
+	static const struct ll_merge_options default_opts = { .labels = {
+		"base",
+		"ours",
+		"theirs",
+	}, };
 	const char *ll_driver_name = NULL;
 	int marker_size = DEFAULT_CONFLICT_MARKER_SIZE;
 	const struct ll_merge_driver *driver;
@@ -384,12 +417,12 @@ enum ll_merge_result ll_merge(mmbuffer_t *result_buf,
 		opts = &default_opts;
 
 	if (opts->renormalize) {
-		normalize_file(ancestor, path, istate);
-		normalize_file(ours, path, istate);
-		normalize_file(theirs, path, istate);
+		normalize_file(ancestor, result->path, istate);
+		normalize_file(ours, result->path, istate);
+		normalize_file(theirs, result->path, istate);
 	}
 
-	git_check_attr(istate, path, check);
+	git_check_attr(istate, result->path, check);
 	ll_driver_name = check->items[0].value;
 	if (check->items[1].value) {
 		marker_size = atoi(check->items[1].value);
@@ -397,7 +430,6 @@ enum ll_merge_result ll_merge(mmbuffer_t *result_buf,
 			marker_size = DEFAULT_CONFLICT_MARKER_SIZE;
 	}
 	driver = find_ll_merge_driver(ll_driver_name);
-
 	if (opts->virtual_ancestor) {
 		if (driver->recursive)
 			driver = find_ll_merge_driver(driver->recursive);
@@ -405,8 +437,8 @@ enum ll_merge_result ll_merge(mmbuffer_t *result_buf,
 	if (opts->extra_marker_size) {
 		marker_size += opts->extra_marker_size;
 	}
-	return driver->fn(driver, result_buf, path, ancestor, ancestor_label,
-			  ours, our_label, theirs, their_label,
+	return driver->fn(driver, result, ancestor,
+			  ours, theirs,
 			  opts, marker_size);
 }
 

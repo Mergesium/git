@@ -3,6 +3,7 @@
 #include "commit.h"
 #include "tag.h"
 #include "merge-recursive.h"
+#include "merge.h"
 #include "xdiff-interface.h"
 
 static const char builtin_merge_recursive_usage[] =
@@ -26,13 +27,16 @@ int cmd_merge_recursive(int argc, const char **argv, const char *prefix)
 	unsigned bases_count = 0;
 	int i, failed;
 	struct object_id h1, h2;
-	struct merge_options o;
+	struct merge_options_common oc = MERGE_OPTIONS_COMMON_INIT;
+	struct merge_xopts_common xc = MERGE_XOPTS_COMMON_INIT;
+	struct merge_options o = MERGE_RECURSIVE_OPTIONS_INIT_P;
 	char *better1, *better2;
 	struct commit *result;
 
-	init_merge_options(&o, the_repository);
-	if (argv[0] && ends_with(argv[0], "-subtree"))
-		o.subtree_shift = "";
+	merge_options_common_config(&oc);
+	oc.subtree_shift = argv[0] && ends_with(argv[0], "-subtree");
+	init_merge_recursive_options(&o, &oc, &xc);
+	o.xc = &xc;
 
 	if (argc < 4)
 		usagef(builtin_merge_recursive_usage, argv[0]);
@@ -43,7 +47,7 @@ int cmd_merge_recursive(int argc, const char **argv, const char *prefix)
 		if (starts_with(arg, "--")) {
 			if (!arg[2])
 				break;
-			if (parse_merge_opt(&o, arg + 2))
+			if (parse_merge_recursive_opt(&o, arg + 2))
 				die(_("unknown option %s"), arg);
 			continue;
 		}
@@ -78,7 +82,7 @@ int cmd_merge_recursive(int argc, const char **argv, const char *prefix)
 	o.branch1 = better1 = better_branch_name(o.branch1);
 	o.branch2 = better2 = better_branch_name(o.branch2);
 
-	if (o.verbosity >= 3)
+	if (o.oc.bo.verbosity >= 3)
 		printf(_("Merging %s with %s\n"), o.branch1, o.branch2);
 
 	failed = merge_recursive_generic(&o, &h1, &h2, bases_count, bases, &result);

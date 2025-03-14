@@ -1886,6 +1886,7 @@ extern struct startup_info *startup_info;
 extern const char *tmp_original_cwd;
 
 /* merge.c */
+struct commit;
 struct commit_list;
 int try_merge_command(struct repository *r,
 		const char *strategy, size_t xopts_nr,
