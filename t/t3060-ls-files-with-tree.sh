@@ -87,6 +87,7 @@ test_expect_success 'output in a conflict' '
 	file
 	file
 	file
+	file
 	EOF
 	git -C conflict ls-files --with-tree=HEAD >actual &&
 	test_cmp expected actual

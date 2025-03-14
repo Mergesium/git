@@ -58,9 +58,9 @@ test_expect_success 'merge simple rename+criss-cross with no modifications' '
 		test_must_fail git merge -s recursive R2^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 5 out &&
+		test_line_count = 6 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -125,9 +125,9 @@ test_expect_success 'merge criss-cross + rename merges with basic modification' 
 		test_must_fail git merge -s recursive R2^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 5 out &&
+		test_line_count = 6 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -204,9 +204,9 @@ test_expect_success 'git detects differently handled merges conflict' '
 		test_must_fail git merge -s recursive E^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -266,9 +266,9 @@ test_expect_success 'git detects differently handled merges conflict, swapped' '
 		test_must_fail git merge -s recursive E^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -371,9 +371,9 @@ test_expect_success 'git detects conflict merging criss-cross+modify/delete' '
 		test_must_fail git merge -s recursive E^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 
 		git rev-parse >expect       \
 			main:file    B:file &&
@@ -393,9 +393,9 @@ test_expect_success 'git detects conflict merging criss-cross+modify/delete, rev
 		test_must_fail git merge -s recursive D^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 
 		git rev-parse >expect       \
 			main:file    B:file &&
@@ -599,9 +599,9 @@ test_expect_success 'merge of D1 & E1 fails but has appropriate contents' '
 		if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 		then
 			git ls-files -s >out &&
-			test_line_count = 3 out &&
+			test_line_count = 4 out &&
 			git ls-files -u >out &&
-			test_line_count = 2 out &&
+			test_line_count = 3 out &&
 			git ls-files -o >out &&
 			test_line_count = 1 out &&
 
@@ -640,9 +640,9 @@ test_expect_success 'merge of E1 & D1 fails but has appropriate contents' '
 		if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 		then
 			git ls-files -s >out &&
-			test_line_count = 3 out &&
+			test_line_count = 4 out &&
 			git ls-files -u >out &&
-			test_line_count = 2 out &&
+			test_line_count = 3 out &&
 			git ls-files -o >out &&
 			test_line_count = 1 out &&
 
@@ -681,9 +681,9 @@ test_expect_success 'merge of D1 & E2 fails but has appropriate contents' '
 		if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 		then
 			git ls-files -s >out &&
-			test_line_count = 5 out &&
+			test_line_count = 6 out &&
 			git ls-files -u >out &&
-			test_line_count = 4 out &&
+			test_line_count = 5 out &&
 			git ls-files -o >out &&
 			test_line_count = 1 out &&
 
@@ -723,9 +723,9 @@ test_expect_success 'merge of E2 & D1 fails but has appropriate contents' '
 		if test "$GIT_TEST_MERGE_ALGORITHM" = ort
 		then
 			git ls-files -s >out &&
-			test_line_count = 5 out &&
+			test_line_count = 6 out &&
 			git ls-files -u >out &&
-			test_line_count = 4 out &&
+			test_line_count = 5 out &&
 			git ls-files -o >out &&
 			test_line_count = 1 out &&
 
@@ -788,9 +788,9 @@ test_expect_merge_algorithm failure success 'merge of D1 & E4 puts merge of a an
 		test_must_fail git merge -s recursive E4^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 4 out &&
+		test_line_count = 7 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 6 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
 
@@ -1149,9 +1149,9 @@ test_expect_merge_algorithm failure success 'check symlink modify/modify' '
 		test_must_fail git merge -s recursive E^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out
 	)
@@ -1215,9 +1215,9 @@ test_expect_merge_algorithm failure success 'check symlink add/add' '
 		test_must_fail git merge -s recursive E^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out
 	)
@@ -1303,9 +1303,9 @@ test_expect_merge_algorithm failure success 'check submodule modify/modify' '
 		test_must_fail git merge -s recursive E^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out
 	)
@@ -1391,9 +1391,9 @@ test_expect_merge_algorithm failure success 'check submodule add/add' '
 		test_must_fail git merge -s recursive E^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out
 	)
@@ -1403,7 +1403,7 @@ test_expect_merge_algorithm failure success 'check submodule add/add' '
 # criss-cross with conflicting entry types:
 #
 #      B   D
-#      o---o
+#      o---submodule vs symlink
 #     / \ / \
 #  A o   X   ? F
 #     \ / \ /
@@ -1466,9 +1466,9 @@ test_expect_merge_algorithm failure success 'check conflicting entry types (subm
 		test_must_fail git merge -s recursive E^0 &&
 
 		git ls-files -s >out &&
-		test_line_count = 3 out &&
+		test_line_count = 5 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 4 out &&
 		git ls-files -o >out &&
 		test_line_count = 1 out
 	)
@@ -1659,9 +1659,9 @@ test_expect_success 'check nested conflicts' '
 
 		# Make sure the index has the right number of entries
 		git ls-files -s >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		git ls-files -u >out &&
-		test_line_count = 2 out &&
+		test_line_count = 3 out &&
 		# Ensure we have the correct number of untracked files
 		git ls-files -o >out &&
 		test_line_count = 1 out &&
@@ -1827,9 +1827,9 @@ test_expect_success 'check virtual merge base with nested conflicts' '
 
 		# Make sure the index has the right number of entries
 		git ls-files -s >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		git ls-files -u >out &&
-		test_line_count = 3 out &&
+		test_line_count = 4 out &&
 		# Ensure we have the correct number of untracked files
 		git ls-files -o >out &&
 		test_line_count = 1 out &&

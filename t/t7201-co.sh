@@ -167,7 +167,7 @@ test_expect_success 'format of merge conflict from checkout -m' '
 	git checkout -m simple &&
 
 	git ls-files >current &&
-	fill same two two two >expect &&
+	fill same two two two two >expect &&
 	test_cmp expect current &&
 
 	cat <<-EOF >expect &&

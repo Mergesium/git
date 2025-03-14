@@ -2170,6 +2170,7 @@ test_expect_success 'double dash "git checkout"' '
 	--quiet Z
 	--detach Z
 	--track Z
+	--unmerged Z
 	--orphan=Z
 	--ours Z
 	--theirs Z
@@ -2179,6 +2180,7 @@ test_expect_success 'double dash "git checkout"' '
 	--ignore-skip-worktree-bits Z
 	--ignore-other-worktrees Z
 	--recurse-submodules Z
+	--stage=Z
 	--progress Z
 	--guess Z
 	--no-guess Z

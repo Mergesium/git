@@ -144,7 +144,7 @@ test_expect_success 'rebase --interactive: NO directory rename' '
 		test_must_fail env FAKE_LINES="1" git rebase --interactive A &&
 
 		git ls-files -s >out &&
-		test_line_count = 6 out &&
+		test_line_count = 7 out &&
 
 		test_path_is_file x/a &&
 		test_path_is_file x/b &&
@@ -163,7 +163,7 @@ test_expect_success 'rebase (am): NO directory rename' '
 		test_must_fail git rebase A &&
 
 		git ls-files -s >out &&
-		test_line_count = 6 out &&
+		test_line_count = 7 out &&
 
 		test_path_is_file x/a &&
 		test_path_is_file x/b &&
@@ -182,7 +182,7 @@ test_expect_success 'rebase --merge: NO directory rename' '
 		test_must_fail git rebase --merge A &&
 
 		git ls-files -s >out &&
-		test_line_count = 6 out &&
+		test_line_count = 7 out &&
 
 		test_path_is_file x/a &&
 		test_path_is_file x/b &&
@@ -202,7 +202,7 @@ test_expect_success 'am: NO directory rename' '
 		test_must_fail git am --3way 0001*.patch &&
 
 		git ls-files -s >out &&
-		test_line_count = 6 out &&
+		test_line_count = 7 out &&
 
 		test_path_is_file x/a &&
 		test_path_is_file x/b &&

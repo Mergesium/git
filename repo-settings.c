@@ -38,7 +38,7 @@ void prepare_repo_settings(struct repository *r)
 		r->settings.fetch_negotiation_algorithm = FETCH_NEGOTIATION_SKIPPING;
 	}
 	if (manyfiles) {
-		r->settings.index_version = 4;
+		r->settings.index_version = 5;
 		r->settings.core_untracked_cache = UNTRACKED_CACHE_WRITE;
 	}
 

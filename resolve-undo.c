@@ -21,6 +21,7 @@ void record_resolve_undo(struct index_state *istate, struct cache_entry *ce)
 	}
 	resolve_undo = istate->resolve_undo;
 	lost = string_list_insert(resolve_undo, ce->name);
+
 	if (!lost->util)
 		lost->util = xcalloc(1, sizeof(*ui));
 	ui = lost->util;
@@ -28,7 +29,8 @@ void record_resolve_undo(struct index_state *istate, struct cache_entry *ce)
 	ui->mode[stage - 1] = ce->ce_mode;
 }
 
-void resolve_undo_write(struct strbuf *sb, struct string_list *resolve_undo)
+void resolve_undo_write(struct strbuf *sb, struct string_list *resolve_undo,
+	unsigned arraysize)
 {
 	struct string_list_item *item;
 	for_each_string_list_item(item, resolve_undo) {
@@ -39,9 +41,9 @@ void resolve_undo_write(struct strbuf *sb, struct string_list *resolve_undo)
 			continue;
 		strbuf_addstr(sb, item->string);
 		strbuf_addch(sb, 0);
-		for (i = 0; i < 3; i++)
+		for (i = 0; i < arraysize; i++)
 			strbuf_addf(sb, "%o%c", ui->mode[i], 0);
-		for (i = 0; i < 3; i++) {
+		for (i = 0; i < arraysize; i++) {
 			if (!ui->mode[i])
 				continue;
 			strbuf_add(sb, ui->oid[i].hash, the_hash_algo->rawsz);
@@ -49,7 +51,8 @@ void resolve_undo_write(struct strbuf *sb, struct string_list *resolve_undo)
 	}
 }
 
-struct string_list *resolve_undo_read(const char *data, unsigned long size)
+struct string_list *resolve_undo_read(const char *data, unsigned long size,
+	unsigned arraysize)
 {
 	struct string_list *resolve_undo;
 	size_t len;
@@ -74,7 +77,7 @@ struct string_list *resolve_undo_read(const char *data, unsigned long size)
 		size -= len;
 		data += len;
 
-		for (i = 0; i < 3; i++) {
+		for (i = 0; i < arraysize; i++) {
 			ui->mode[i] = strtoul(data, &endptr, 8);
 			if (!endptr || endptr == data || *endptr)
 				goto error;
@@ -85,7 +88,7 @@ struct string_list *resolve_undo_read(const char *data, unsigned long size)
 			data += len;
 		}
 
-		for (i = 0; i < 3; i++) {
+		for (i = 0; i < arraysize; i++) {
 			if (!ui->mode[i])
 				continue;
 			if (size < rawsz)
@@ -142,7 +145,7 @@ int unmerge_index_entry_at(struct index_state *istate, int pos)
 	matched = ce->ce_flags & CE_MATCHED;
 	name = xstrdup(ce->name);
 	remove_index_entry_at(istate, pos);
-	for (i = 0; i < 3; i++) {
+	for (i = 0; i < resolve_undo_info_arraysize(istate); i++) {
 		struct cache_entry *nce;
 		if (!ru->mode[i])
 			continue;

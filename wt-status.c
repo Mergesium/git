@@ -161,7 +161,7 @@ static void wt_longstatus_print_unmerged_header(struct wt_status *s)
 		struct string_list_item *it = &(s->change.items[i]);
 		struct wt_status_change_data *d = it->util;
 
-		switch (d->stagemask) {
+		switch (d->stagemask & 7) {
 		case 0:
 			break;
 		case 1:
@@ -261,7 +261,30 @@ static void wt_longstatus_print_trailer(struct wt_status *s)
 
 static const char *wt_status_unmerged_status_string(int stagemask)
 {
+#if WIP
+	/* FIXME: there is more info in the stagemask if this is a guided merge
+	 * Can/should it be conveyed? How?
+	 * This status does not accurately reflect what happened:
+	 * Eg. The guide could do the opposite of what a 3-way merge would
+	 * Example 1. Suppose the guide adds a file that was never present in
+	 *            base, head or theirs (full stagemask = 1xx000 ; xx =
+	 *            may have been added by either guide head or guide theirs,
+	 *            or neither)
+	 * Example 2. Guide modifies/deletes a file that was existed in B, H, M, and
+	 *            was not touched by either H or M, but was modified in
+	 *            guide H (full stagemask = 111111)
+	 * In order for this status to correctly report what was done by the guide,
+	 * it's not enough to look at the stage mask, the 6-way merge status is also
+	 * needed (see example 2 above where the same stagemask is given for either
+	 * delete or modify by guide)
+	 *
+	 */
 	switch (stagemask) {
+#else
+	switch (stagemask & (CE_INDEX_MAXSTAGES-1)) {
+#endif
+    case 0:
+		return _("added by guide:");
 	case 1:
 		return _("both deleted:");
 	case 2:
@@ -1929,7 +1952,11 @@ static void wt_shortstatus_unmerged(struct string_list_item *it,
 	struct wt_status_change_data *d = it->util;
 	const char *how = "??";
 
+#if WIP
 	switch (d->stagemask) {
+#else
+	switch (d->stagemask & (CE_INDEX_MAXSTAGES-1)) {
+#endif
 	case 1: how = "DD"; break; /* both deleted */
 	case 2: how = "AU"; break; /* added by us */
 	case 3: how = "UD"; break; /* deleted by them */
@@ -1937,6 +1964,12 @@ static void wt_shortstatus_unmerged(struct string_list_item *it,
 	case 5: how = "DU"; break; /* deleted by us */
 	case 6: how = "AA"; break; /* both added */
 	case 7: how = "UU"; break; /* both modified */
+#if WIP
+	/* FIXME: there is more info in the stagemask if this is a guided merge
+	 * Can/should it be conveyed? How?
+	 */
+	case 8: how = "__A__"; break; /* added by guide */
+#endif
 	}
 	color_fprintf(s->fp, color(WT_STATUS_UNMERGED, s), "%s", how);
 	if (s->null_termination) {
@@ -2368,7 +2401,7 @@ static void wt_porcelain_v2_print_unmerged_entry(
 
 	wt_porcelain_v2_submodule_state(d, submodule_token);
 
-	switch (d->stagemask) {
+	switch (d->stagemask & 7) {
 	case 1: key = "DD"; break; /* both deleted */
 	case 2: key = "AU"; break; /* added by us */
 	case 3: key = "UD"; break; /* deleted by them */

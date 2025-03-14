@@ -314,7 +314,6 @@ static void create_base_index(const struct commit *current_head)
 	}
 
 	memset(&opts, 0, sizeof(opts));
-	opts.head_idx = 1;
 	opts.index_only = 1;
 	opts.merge = 1;
 	opts.src_index = &the_index;

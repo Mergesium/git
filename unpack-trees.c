@@ -624,9 +624,8 @@ static int locate_in_src_index(const struct cache_entry *ce,
 }
 
 /*
- * We call unpack_index_entry() with an unmerged cache entry
- * only in diff-index, and it wants a single callback.  Skip
- * the other unmerged entry with the same name.
+ * Skip the other unmerged entry with the same name when the
+ * unpack_trees caller wants a single_unmerged callback (eg, diff-index)
  */
 static void mark_ce_used_same_name(struct cache_entry *ce,
 				   struct unpack_trees_options *o)
@@ -634,6 +633,7 @@ static void mark_ce_used_same_name(struct cache_entry *ce,
 	struct index_state *index = o->src_index;
 	int len = ce_namelen(ce);
 	int pos;
+	assert(o->single_unmerged);
 
 	for (pos = locate_in_src_index(ce, o); pos < index->cache_nr; pos++) {
 		struct cache_entry *next = index->cache[pos];
@@ -693,7 +693,7 @@ static int unpack_index_entry(struct cache_entry *ce,
 		}
 	}
 	ret = call_unpack_fn(src, o);
-	if (ce_stage(ce))
+	if (o->single_unmerged && ce_stage(ce))
 		mark_ce_used_same_name(ce, o);
 	return ret;
 }
@@ -1100,20 +1100,22 @@ static int unpack_single_entry(int n, unsigned long mask,
 	for (i = 0; i < n; i++) {
 		int stage;
 		unsigned int bit = 1ul << i;
+		unsigned int set;
 		if (conflicts & bit) {
 			src[i + o->merge] = o->df_conflict_entry;
 			continue;
 		}
 		if (!(mask & bit))
 			continue;
-		if (!o->merge)
+		if (!o->merge) {
 			stage = 0;
-		else if (i + 1 < o->head_idx)
-			stage = 1;
-		else if (i + 1 > o->head_idx)
-			stage = 3;
-		else
-			stage = 2;
+			set = 0;
+		} else {
+			int ne_s = ne_stage(names + i);
+			stage = ne_s ? ne_s :
+				i > (CE_STAGE_CONFLICTED - 1) ? (CE_STAGE_CONFLICTED - 1) : i + 1;
+			set = ne_s ? CE_CONFLICTED : 0;
+		}
 
 		/*
 		 * If the merge bit is set, then the cache entries are
@@ -1125,6 +1127,7 @@ static int unpack_single_entry(int n, unsigned long mask,
 		src[i + o->merge] = create_ce_entry(info, names + i, stage,
 						    &o->result, o->merge,
 						    bit & dirmask);
+		src[i + o->merge]->ce_flags |= set;
 	}
 
 	if (o->merge) {
@@ -1420,7 +1423,9 @@ static int unpack_callback(int n, unsigned long mask, unsigned long dirmask, str
 				continue;
 			}
 			if (!cmp) {
-				if (ce_stage(ce)) {
+				int ce_s = ce_stage(ce);
+				int ne_s;
+				if (ce_s) {
 					/*
 					 * If we skip unmerged index
 					 * entries, we'll skip this
@@ -1432,7 +1437,11 @@ static int unpack_callback(int n, unsigned long mask, unsigned long dirmask, str
 						return mask;
 					}
 				}
-				src[0] = ce;
+				ne_s = ne_stage(p);
+				if (o->single_unmerged || ne_s == ce_s ||
+					((!ne_s || ne_s == CE_STAGE_CONFLICTED) &&
+					(!ce_s || ce_s == CE_STAGE_CONFLICTED)))
+					src[0] = ce;
 			}
 			break;
 		}
@@ -1442,7 +1451,7 @@ static int unpack_callback(int n, unsigned long mask, unsigned long dirmask, str
 		return -1;
 
 	if (o->merge && src[0]) {
-		if (ce_stage(src[0]))
+		if (o->single_unmerged && ce_stage(src[0]))
 			mark_ce_used_same_name(src[0], o);
 		else
 			mark_ce_used(src[0], o);
@@ -1782,6 +1791,8 @@ int unpack_trees(unsigned len, struct tree_desc *t, struct unpack_trees_options 
 		die("unpack_trees takes at most %d trees", MAX_UNPACK_TREES);
 	if (o->dir)
 		BUG("o->dir is for internal use only");
+	if (!o->merge && o->fn)
+		BUG("o->fn is not used is non-merge mode");
 
 	trace_performance_enter();
 	trace2_region_enter("unpack_trees", "unpack_trees", the_repository);
@@ -2220,7 +2231,7 @@ static int verify_clean_subdirectory(const struct cache_entry *ce,
 		 * ce2->name is an entry in the subdirectory to be
 		 * removed.
 		 */
-		if (!ce_stage(ce2)) {
+		if (!o->skip_unmerged || !ce_stage(ce2)) {
 			if (verify_uptodate(ce2, o))
 				return -1;
 			add_entry(o, ce2, CE_REMOVE, 0);
@@ -2414,9 +2425,10 @@ static int verify_absent_sparse(const struct cache_entry *ce,
 	return verify_absent_1(ce, error_type, COMPLETELY_ABSENT, o);
 }
 
-static int merged_entry(const struct cache_entry *ce,
+int merge_result_entry(const struct cache_entry *ce,
 			const struct cache_entry *old,
-			struct unpack_trees_options *o)
+			struct unpack_trees_options *o,
+			int stage)
 {
 	int update = CE_UPDATE;
 	struct cache_entry *merge = dup_cache_entry(ce, &o->result);
@@ -2434,10 +2446,19 @@ static int merged_entry(const struct cache_entry *ce,
 		 * verify_absent() call here does nothing in sparse
 		 * checkout (i.e. o->skip_sparse_checkout == 0)
 		 */
-		update |= CE_ADDED;
-		merge->ce_flags |= CE_NEW_SKIP_WORKTREE;
+		if (stage) {
+			/* Not CE_ADDED because it causes conflicted files to
+			 * appear outside the sparse tree
+			 * Probably a sparse-checkout bug, as sparsity does not
+			 * override ADDED
+			 */
+			merge->ce_flags |= CE_NEW_SKIP_WORKTREE | CE_SKIP_WORKTREE;
+		} else {
+			update |= CE_ADDED;
+			merge->ce_flags |= CE_NEW_SKIP_WORKTREE;
+		}
 
-		if (verify_absent(merge,
+		if (update && verify_absent(merge,
 				  ERROR_WOULD_LOSE_UNTRACKED_OVERWRITTEN, o)) {
 			discard_cache_entry(merge);
 			return -1;
@@ -2494,7 +2515,7 @@ static int merged_entry(const struct cache_entry *ce,
 		invalidate_ce_path(old, o);
 	}
 
-	if (do_add_entry(o, merge, update, CE_STAGEMASK) < 0)
+	if (do_add_entry(o, merge, update | create_ce_flags(stage), CE_STAGEMASK) < 0)
 		return -1;
 	return 1;
 }
@@ -2530,7 +2551,7 @@ static int merged_sparse_dir(const struct cache_entry * const *src, int n,
 	return ret;
 }
 
-static int deleted_entry(const struct cache_entry *ce,
+int deleted_entry(const struct cache_entry *ce,
 			 const struct cache_entry *old,
 			 struct unpack_trees_options *o)
 {
@@ -2551,9 +2572,10 @@ static int deleted_entry(const struct cache_entry *ce,
 }
 
 static int keep_entry(const struct cache_entry *ce,
-		      struct unpack_trees_options *o)
+		      struct unpack_trees_options *o,
+			  int stage)
 {
-	add_entry(o, ce, 0, 0);
+	add_entry(o, ce, create_ce_flags(stage), CE_STAGEMASK);
 	if (ce_stage(ce))
 		invalidate_ce_path(ce, o);
 	return 1;
@@ -2578,9 +2600,11 @@ static void show_stage_entry(FILE *o,
 int threeway_merge(const struct cache_entry * const *stages,
 		   struct unpack_trees_options *o)
 {
+	assert(o->merge_size >= 3);
+	const int head_idx = o->merge_size - 1;
 	const struct cache_entry *index;
 	const struct cache_entry *head;
-	const struct cache_entry *remote = stages[o->head_idx + 1];
+	const struct cache_entry *remote = stages[head_idx + 1];
 	int count;
 	int head_match = 0;
 	int remote_match = 0;
@@ -2592,7 +2616,7 @@ int threeway_merge(const struct cache_entry * const *stages,
 	int no_anc_exists = 1;
 	int i;
 
-	for (i = 1; i < o->head_idx; i++) {
+	for (i = 1; i < head_idx; i++) {
 		if (!stages[i] || stages[i] == o->df_conflict_entry)
 			any_anc_missing = 1;
 		else
@@ -2600,7 +2624,7 @@ int threeway_merge(const struct cache_entry * const *stages,
 	}
 
 	index = stages[0];
-	head = stages[o->head_idx];
+	head = stages[head_idx];
 
 	if (head == o->df_conflict_entry) {
 		df_conflict_head = 1;
@@ -2617,7 +2641,7 @@ int threeway_merge(const struct cache_entry * const *stages,
 	 * and #14.
 	 */
 	if (!same(remote, head)) {
-		for (i = 1; i < o->head_idx; i++) {
+		for (i = 1; i < head_idx; i++) {
 			if (same(stages[i], head)) {
 				head_match = i;
 			}
@@ -2682,7 +2706,7 @@ int threeway_merge(const struct cache_entry * const *stages,
 		else if (remote)
 			ce = remote;
 		else {
-			for (i = 1; i < o->head_idx; i++) {
+			for (i = 1; i < head_idx; i++) {
 				if (stages[i] && stages[i] != o->df_conflict_entry) {
 					ce = stages[i];
 					break;
@@ -2737,9 +2761,9 @@ int threeway_merge(const struct cache_entry * const *stages,
 	/* #2, #3, #4, #6, #7, #9, #10, #11. */
 	count = 0;
 	if (!head_match || !remote_match) {
-		for (i = 1; i < o->head_idx; i++) {
+		for (i = 1; i < head_idx; i++) {
 			if (stages[i] && stages[i] != o->df_conflict_entry) {
-				keep_entry(stages[i], o);
+				keep_entry(stages[i], o, CE_STAGE_ANCESTOR);
 				count++;
 				break;
 			}
@@ -2752,8 +2776,18 @@ int threeway_merge(const struct cache_entry * const *stages,
 		show_stage_entry(stderr, "remote ", stages[remote_match]);
 	}
 #endif
-	if (head) { count += keep_entry(head, o); }
-	if (remote) { count += keep_entry(remote, o); }
+	/**
+	 * FIXME: If more than 1 remotehead is given, the v5 index can accommodate
+	 * them. (eg, in git-merge-resolve when it calls read-trees with multiple
+	 * remoteheads)
+	 * The behaviour below is to keep only the 1st head as in the index, and
+	 * discard the rest. This is consistent with old git behaviour (pre index
+	 * v5), and it's possible that porcelain mode expect it. It's not clear to
+	 * me whether porcelain considerations should override correctness or the
+	 * other way around, so I'm preserving the old behaviour.
+	 */
+	if (head) { count += keep_entry(head, o, CE_STAGE_HEAD); }
+	if (remote) { count += keep_entry(remote, o, CE_STAGE_BRANCH); }
 	return count;
 }
 
@@ -2799,7 +2833,7 @@ int twoway_merge(const struct cache_entry * const *src,
 			 (oldtree && newtree &&
 			  !same(oldtree, newtree) && /* 18 and 19 */
 			  same(current, newtree))) {
-			return keep_entry(current, o);
+			return keep_entry(current, o, 0);
 		} else if (oldtree && !newtree && same(current, oldtree)) {
 			/* 10 or 11 */
 			return deleted_entry(oldtree, current, o);
@@ -2864,7 +2898,7 @@ int bind_merge(const struct cache_entry * const *src,
 			      super_prefixed(a->name),
 			      super_prefixed(old->name));
 	if (!a)
-		return keep_entry(old, o);
+		return keep_entry(old, o, 0);
 	else
 		return merged_entry(a, NULL, o);
 }
@@ -2873,17 +2907,14 @@ int bind_merge(const struct cache_entry * const *src,
  * One-way merge.
  *
  * The rule is:
- * - take the stat information from stage0, take the data from stage1
+ * - take the stat information from stage0, take the data from stage2
  */
 int oneway_merge(const struct cache_entry * const *src,
 		 struct unpack_trees_options *o)
 {
 	const struct cache_entry *old = src[0];
 	const struct cache_entry *a = src[1];
-
-	if (o->merge_size != 1)
-		return error("Cannot do a oneway merge of %d trees",
-			     o->merge_size);
+	int stage;
 
 	if (!a || a == o->df_conflict_entry)
 		return deleted_entry(old, old, o);
@@ -2903,7 +2934,12 @@ int oneway_merge(const struct cache_entry * const *src,
 		add_entry(o, old, update, CE_STAGEMASK);
 		return 0;
 	}
-	return merged_entry(a, old, o);
+
+	if (a->ce_flags & CE_CONFLICTED)
+		stage = ce_stage(a);
+	else
+		stage = 0;
+	return merge_result_entry(a, old, o, stage);
 }
 
 /*

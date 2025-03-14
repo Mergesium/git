@@ -151,7 +151,6 @@ int cmd_read_tree(int argc, const char **argv, const char *cmd_prefix)
 	};
 
 	memset(&opts, 0, sizeof(opts));
-	opts.head_idx = -1;
 	opts.src_index = &the_index;
 	opts.dst_index = &the_index;
 
@@ -237,11 +236,6 @@ int cmd_read_tree(int argc, const char **argv, const char *cmd_prefix)
 			opts.fn = threeway_merge;
 			break;
 		}
-
-		if (stage - 1 >= 3)
-			opts.head_idx = stage - 2;
-		else
-			opts.head_idx = 1;
 	}
 
 	if (opts.debug_unpack)

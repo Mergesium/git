@@ -20,6 +20,40 @@ struct name_entry {
 };
 
 /**
+ * name_entry are regular stage 0 entries if:
+ * (a) For S_ISREG (ie regular files)
+ * S_IXUSR | S_IWUSR - expanded as file mode/perms = 00755
+ *           S_IWUSR - expanded as file mode/perms = 00644
+ * (b) for others, ie, S_ISDIR, S_ISLNK, S_ISGITLINK
+ * !S_IWUSR - none of the 07777 are used; expansion is always 00644
+ *
+ * they are stage N (6-bit, non-zero) entries if:
+ * (a) for S_ISREG (regular files)
+ * S_IXUSR | ! S_IWUSR | N - expanded as file mode/perms = 00755
+ *           ! S_IWUSR | N - expanded as file mode/perms = 00644
+ *
+ * (b) for others
+ * S_IWUSR - lower 6 bits = N
+ *
+ * IOW,
+ * 	ISREG | IWUSR = stage0 file. S_IXUSR distinguishes 0755 from 0644 files
+ *  ISREG & !IWUSR = stage N. S_IXUSR distinguishes 0755 from 0644 files,
+ *                   lower 6 bits = stage N
+ * !ISREG | !IWUSR = stage 0 special file (LNK, DIR, GITLNK)
+ * !ISREG | IWUSR = stage N special file; lower 6 bits = stage N
+ */
+static inline unsigned int ne_stage(const struct name_entry *ne)
+{
+	unsigned int stage;
+
+	if (S_ISREG(ne->mode))
+		stage = ne->mode & S_IWUSR ? 0 : ne->mode & 077;
+	else
+		stage = !(ne->mode & S_IWUSR) ? 0 : ne->mode & 077;
+
+	return stage;
+}
+/**
  * A semi-opaque data structure used to maintain the current state of the walk.
  */
 struct tree_desc {

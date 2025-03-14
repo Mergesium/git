@@ -30,11 +30,13 @@ test_expect_success setup '
 	echo rezrov >>m &&
 	git add m &&
 	git ls-files -s m | sed -e "s/ 0	/ 2	/" >E2 &&
+	git ls-files -s m | sed -e "s/ 0	/ 63	/" >E63 &&
 	test_tick &&
 	git commit -m "side modifies" &&
 
 	git tag anchor &&
 
+	cat E0 E1 E2 E3 E63 >expect-recursive &&
 	cat E0 E1 E2 E3 >expect
 '
 
@@ -55,7 +57,7 @@ test_expect_success recursive '
 
 	test_must_fail git merge -s recursive main &&
 	git ls-files -s >current &&
-	test_cmp expect current
+	test_cmp expect-recursive current
 '
 
 test_done
