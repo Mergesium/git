@@ -1703,15 +1703,15 @@ char *get_head_description(void)
 	wt_status_get_state(the_repository, &state, 1);
 	if (state.rebase_in_progress ||
 	    state.rebase_interactive_in_progress) {
-		if (state.branch)
+		if (state.rebase_branch)
 			strbuf_addf(&desc, _("(no branch, rebasing %s)"),
-				    state.branch);
+				    state.rebase_branch);
 		else
 			strbuf_addf(&desc, _("(no branch, rebasing detached HEAD %s)"),
 				    state.detached_from);
 	} else if (state.bisect_in_progress)
 		strbuf_addf(&desc, _("(no branch, bisect started on %s)"),
-			    state.branch);
+			    state.bisect_branch);
 	else if (state.detached_from) {
 		if (state.detached_at)
 			strbuf_addf(&desc, _("(HEAD detached at %s)"),

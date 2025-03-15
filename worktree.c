@@ -375,9 +375,9 @@ int is_worktree_being_rebased(const struct worktree *wt,
 	found_rebase = wt_status_check_rebase(wt, &state) &&
 		       (state.rebase_in_progress ||
 			state.rebase_interactive_in_progress) &&
-		       state.branch &&
+		       state.rebase_branch &&
 		       skip_prefix(target, "refs/heads/", &target) &&
-		       !strcmp(state.branch, target);
+		       !strcmp(state.rebase_branch, target);
 	wt_status_state_free_buffers(&state);
 	return found_rebase;
 }
@@ -390,9 +390,9 @@ int is_worktree_being_bisected(const struct worktree *wt,
 
 	memset(&state, 0, sizeof(state));
 	found_bisect = wt_status_check_bisect(wt, &state) &&
-		       state.branch &&
+		       state.bisect_branch &&
 		       skip_prefix(target, "refs/heads/", &target) &&
-		       !strcmp(state.branch, target);
+		       !strcmp(state.bisect_branch, target);
 	wt_status_state_free_buffers(&state);
 	return found_bisect;
 }
