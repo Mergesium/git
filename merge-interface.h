@@ -34,6 +34,11 @@ struct merge_xopts_common {
     } conflictLabels : 2;
 
 	char const *subtree_shift;
+
+	/* When not-NULL, a link placeholder commit is used, meant to be used
+	 * will git replace to join the merged history into the main branch.
+	 */
+	const char *option_link;
 };
 #define MERGE_XOPTS_COMMON_INIT { 0 }
 
@@ -45,11 +50,17 @@ struct merge_options_common {
 
 	/* miscellaneous control options */
 	unsigned overwrite_ignore : 1;
-	unsigned allow_unrelated_histories : 1;
+	signed allow_unrelated_histories : 2; /* -1 = auto, 0 = no, 1 = yes */
 	unsigned option_commit : 1;
 	unsigned show_progress : 1;
 	unsigned subtree_shift : 1;
 	enum ff_type fast_forward : 2;
+
+
+	/* When not-NULL, a link placeholder commit is used, meant to be used
+	 * will git replace to join the merged history into the main branch.
+	 */
+	const char *option_link;
 
 	/* pointer to trivial merge handler, if it should be attempted
 	 * before the merge strategy starts, or NULL none.
@@ -64,6 +75,14 @@ struct merge_options_common {
 	const char ** xopts;
 
 	struct strbuf *merge_msg;
+
+	/* GPG signature ID */
+	const char *sign_commit;
+
+	/* If called from rebase, this will be the merge commit which is rebased.
+	 * Otherwise, it will be NULL.
+	 */
+	struct commit *rebase_head;
 };
 #define MERGE_OPTIONS_COMMON_INIT {.repo = the_repository, .show_progress = 0, }
 

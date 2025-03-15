@@ -932,4 +932,17 @@ void ref_store_clear(struct ref_store *refs);
 struct ref_store *get_submodule_ref_store(const char *submodule);
 struct ref_store *get_worktree_ref_store(const struct worktree *wt);
 
+/* Create a replace ref
+ */
+int check_ref_valid(struct object_id *object,
+			    struct object_id *prev,
+			    struct strbuf *ref,
+			    int force);
+int replace_object_oid(const char *object_ref,
+			       struct object_id *object,
+			       const char *replace_ref,
+			       struct object_id *repl,
+				   int silent,
+			       int force);
+
 #endif /* REFS_H */

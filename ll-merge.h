@@ -114,7 +114,7 @@ enum ll_merge_result {
 	LL_MERGE_CONFLICTS_UNRESOLVED = XDL_MERGE_CONFLICTS_UNRESOLVED,
 	/* It's probably user mergeable, I have no fitting handler */
 	LL_MERGE_UNSUPPORTED,
-	/* Histories are unrelated, allow_unrelated_histories not set */
+	/* Histories are unrelated, neither allow_unrelated_histories or link are set */
 	LL_MERGE_UNRELATED,
 	/* Fast-forward-only was requested, but is not possible */
 	LL_MERGE_CANT_FASTFORWARD,
