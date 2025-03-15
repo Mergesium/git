@@ -10,6 +10,35 @@ I cannot live without.
 The usual git documentation mostly applies, and is found in the usual places.
 The description below highlights *only* the Mergesium improvements.
 
+## Linked History
+
+Maintains [`git-replace`](blob/linked-history/Documentation/git-replace.adoc)
+refs to an upstream repo at `merge` and `rebase` time.
+
+When adding a dependency on another project into your own, in order to preserve
+the ability to pull future updates, you would typically `git merge --allow-unrelated-histories`.
+However, this brings the entire unrelated project's history into yours, balooning
+your own commit history.
+
+Instead, this feature implements the new mode `git merge --linked`, which creates
+a placeholder empty commit as a stand-in for the unrelated history, and merges
+that into your branch. It also creates `replace` refs linking the stand-in
+commit to the unrelated commit you merged.
+
+The result is that your own repository does not grow by copying the unrelated
+history.
+
+At clone time, only the objects in your history are fetched.
+Typically these are the only objects a cloner cares about. If you want to
+examine the history of the unrelated project, `git show --link`, `git blame --link`,
+and `git log --link` will automatically fetch the linked history from the remote repo and create
+the `replace` refs, showing the expanded history, including commits from the
+unrelated history. The `fetch` is filtered to download only the needed objects.
+
+This project (Mergesium Git) uses this feature to link the upstream git.
+
+Maintained in the [`linked-history`](./tree/linked-history) branch.
+
 ## Merge Graph
 
 When examining a merge commit with `show <commit>`, this feature adds
@@ -26,10 +55,6 @@ will be most interested in the `--merge-graph=summary` and
 `--merge-graph=diagnosis`, while an **individual developer** or
 **team leader** will be interested in the `--merge-graph=effect` and
 `--merge-graph=purpose` formats.
-
-By default, the commits merged into the head are identified with a topical
-commit ID rather than just a SHA1. The topical ID informs where each commit is
-based and how far from the base it is. See [below](#topical-commit-ids).
 
 Maintained in the [`merge-graph`](./tree/merge-graph) branch.
 
@@ -72,8 +97,6 @@ object, whether it contains conflicts or not.
 Maintained in the [`index-v5`](./tree/index-v5) branch.
 
 ## Topical commit IDs
-
-This sub-feature is part of the merge-graph feature.
 
 Wherever abbreviated commit SHA's are displayed, eg, in graphs, a more
 descriptive identifier is shown (eg. `v2.34.0-15-g9c4d58ff2c`). This is
