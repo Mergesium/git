@@ -870,7 +870,8 @@ void wt_status_collect_free_buffers(struct wt_status *s)
 
 void wt_status_state_free_buffers(struct wt_status_state *state)
 {
-	FREE_AND_NULL(state->branch);
+	FREE_AND_NULL(state->rebase_branch);
+	FREE_AND_NULL(state->bisect_branch);
 	FREE_AND_NULL(state->onto);
 	FREE_AND_NULL(state->detached_from);
 }
@@ -1445,10 +1446,10 @@ static void show_rebase_information(struct wt_status *s,
 static void print_rebase_state(struct wt_status *s,
 			       const char *color)
 {
-	if (s->state.branch)
+	if (s->state.rebase_branch)
 		status_printf_ln(s, color,
 				 _("You are currently rebasing branch '%s' on '%s'."),
-				 s->state.branch,
+				 s->state.rebase_branch,
 				 s->state.onto);
 	else
 		status_printf_ln(s, color,
@@ -1478,10 +1479,10 @@ static void show_rebase_in_progress(struct wt_status *s,
 			status_printf_ln(s, color,
 				_("  (all conflicts fixed: run \"git rebase --continue\")"));
 	} else if (split_commit_in_progress(s)) {
-		if (s->state.branch)
+		if (s->state.rebase_branch)
 			status_printf_ln(s, color,
 					 _("You are currently splitting a commit while rebasing branch '%s' on '%s'."),
-					 s->state.branch,
+					 s->state.rebase_branch,
 					 s->state.onto);
 		else
 			status_printf_ln(s, color,
@@ -1490,10 +1491,10 @@ static void show_rebase_in_progress(struct wt_status *s,
 			status_printf_ln(s, color,
 				_("  (Once your working directory is clean, run \"git rebase --continue\")"));
 	} else {
-		if (s->state.branch)
+		if (s->state.rebase_branch)
 			status_printf_ln(s, color,
 					 _("You are currently editing a commit while rebasing branch '%s' on '%s'."),
-					 s->state.branch,
+					 s->state.rebase_branch,
 					 s->state.onto);
 		else
 			status_printf_ln(s, color,
@@ -1535,10 +1536,10 @@ static void show_rebase_merge_in_progress(struct wt_status *s,
 				status_printf_ln(s, color,
 					_("  (all conflicts fixed: run \"git rebase --continue\")"));
 	} else if (split_commit_in_progress(s)) {
-		if (s->state.branch)
+		if (s->state.rebase_branch)
 			status_printf_ln(s, color,
 					 _("You are currently splitting a commit while rebasing branch '%s' on '%s'."),
-					 s->state.branch,
+					 s->state.rebase_branch,
 					 s->state.onto);
 		else
 			status_printf_ln(s, color,
@@ -1547,10 +1548,10 @@ static void show_rebase_merge_in_progress(struct wt_status *s,
 			status_printf_ln(s, color,
 				_("  (Once your working directory is clean, run \"git rebase --continue\")"));
 	} else {
-		if (s->state.branch)
+		if (s->state.rebase_branch)
 			status_printf_ln(s, color,
 					 _("You are currently editing a commit while rebasing branch '%s' on '%s'."),
-					 s->state.branch,
+					 s->state.rebase_branch,
 					 s->state.onto);
 		else
 			status_printf_ln(s, color,
@@ -1627,10 +1628,10 @@ static void show_revert_in_progress(struct wt_status *s,
 static void show_bisect_in_progress(struct wt_status *s,
 				    const char *color)
 {
-	if (s->state.branch)
+	if (s->state.bisect_branch)
 		status_printf_ln(s, color,
 				 _("You are currently bisecting, started from branch '%s'."),
-				 s->state.branch);
+				 s->state.bisect_branch);
 	else
 		status_printf_ln(s, color,
 				 _("You are currently bisecting."));
@@ -1766,7 +1767,7 @@ int wt_status_check_rebase(const struct worktree *wt,
 				state->am_empty_patch = 1;
 		} else {
 			state->rebase_in_progress = 1;
-			state->branch = get_branch(wt, "rebase-apply/head-name");
+			state->rebase_branch = get_branch(wt, "rebase-apply/head-name");
 			state->onto = get_branch(wt, "rebase-apply/onto");
 		}
 	} else if (!stat(worktree_git_path(wt, "rebase-merge"), &st)) {
@@ -1776,7 +1777,7 @@ int wt_status_check_rebase(const struct worktree *wt,
 			state->rebase_in_progress = 1;
 		if (!stat(worktree_git_path(wt, "rebase-merge/dupe"), &st))
 			state->dupe = 1;
-		state->branch = get_branch(wt, "rebase-merge/head-name");
+		state->rebase_branch = get_branch(wt, "rebase-merge/head-name");
 		state->onto = get_branch(wt, "rebase-merge/onto");
 	} else
 		return 0;
@@ -1790,7 +1791,7 @@ int wt_status_check_bisect(const struct worktree *wt,
 
 	if (!stat(worktree_git_path(wt, "BISECT_LOG"), &st)) {
 		state->bisect_in_progress = 1;
-		state->branch = get_branch(wt, "BISECT_START");
+		state->bisect_branch = get_branch(wt, "BISECT_START");
 		return 1;
 	}
 	return 0;

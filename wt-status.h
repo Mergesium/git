@@ -93,7 +93,8 @@ struct wt_status_state {
 	int revert_in_progress;
 	int detached_at;
 	int sparse_checkout_percentage; /* SPARSE_CHECKOUT_DISABLED if not sparse */
-	char *branch;
+	char *bisect_branch;
+	char *rebase_branch;
 	char *onto;
 	char *detached_from;
 	struct object_id detached_oid;
