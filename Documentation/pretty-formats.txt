@@ -183,6 +183,8 @@ The placeholders are:
 '%P':: parent hashes
 '%p':: abbreviated parent hashes
 '%an':: author name
+'%A':: Attribution, ie author name, and committer's name if different,
+	as "%an / %cn" meaning "authored by %an, committed by %cn"
 '%aN':: author name (respecting .mailmap, see linkgit:git-shortlog[1]
 	or linkgit:git-blame[1])
 '%ae':: author email

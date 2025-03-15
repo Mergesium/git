@@ -77,6 +77,20 @@ This feature requires `index-v5`
 
 Maintained in the [`stash-v5`](./tree/stash-v5) branch.
 
+## Commit Styling
+
+In graphs displayed in the terminal, commits id's are colored more sensibly:
+  - merge commits are blue
+  - ammended commits bold (commit-time != author-time)
+  - rebased/cherry-picked commits yellow (committer != author)
+
+Pretty-print formats:
+  - new placeholder %A shows attribution (author / committer if different)
+
+This feature requires [`merge-graph`](#merge-graph)
+
+Maintained in the [`commit-styling`](./tree/commit-styling) branch.
+
 ## Index version 5
 
 A new index format is designed which is able to store conflicting merges

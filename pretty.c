@@ -1387,9 +1387,6 @@ static void color_commit_hash(struct strbuf *sb,
 	 */
 	struct commit_list *parents = c->commit->parents;
 	int color;
-	if (!c->commit->object.parsed) {
-		color = DIFF_WHITESPACE;
-	} else
 	if ((!parents || !parents->next)) {
 		int altered;
 		if (*who_committed < 0)
