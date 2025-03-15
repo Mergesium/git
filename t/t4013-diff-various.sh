@@ -133,48 +133,6 @@ test_expect_success setup '
 +*++ [initial] Initial
 EOF
 
-process_diffs () {
-	perl -e '
-		my $oid_length = length($ARGV[0]);
-		my $x40 = "[0-9a-f]{40}";
-		my $xab = "[0-9a-f]{4,16}";
-		my $orx = "[0-9a-f]" x $oid_length;
-
-		sub munge_oid {
-			my ($oid) = @_;
-			my $x;
-
-			return "" unless length $oid;
-
-			if ($oid =~ /^(100644|100755|120000)$/) {
-				return $oid;
-			}
-
-			if ($oid =~ /^0*$/) {
-				$x = "0";
-			} else {
-				$x = "f";
-			}
-
-			if (length($oid) == 40) {
-				return $x x $oid_length;
-			} else {
-				return $x x length($oid);
-			}
-		}
-
-		while (<STDIN>) {
-			s/($orx)/munge_oid($1)/ge;
-			s/From ($x40)( |\))/"From " . munge_oid($1) . $2/ge;
-			s/commit ($x40)($| \(from )($x40?)/"commit " .  munge_oid($1) . $2 . munge_oid($3)/ge;
-			s/\b($x40)( |\.\.|$)/munge_oid($1) . $2/ge;
-			s/^($x40)($| )/munge_oid($1) . $2/e;
-			s/($xab)(\.\.|,| |\.\.\.|$)/munge_oid($1) . $2/ge;
-			print;
-		}
-	' "$ZERO_OID" <"$1"
-}
-
 V=$(git version | sed -e 's/^git version //' -e 's/\./\\./g')
 while read magic cmd
 do
@@ -218,15 +176,12 @@ do
 		} >"$actual" &&
 		if test -f "$expect"
 		then
-			process_diffs "$actual" >actual &&
-			process_diffs "$expect" >expect &&
 			case $cmd in
 			*format-patch* | *-stat*)
-				test_cmp expect actual;;
+				test_cmp $expect $actual;;
 			*)
-				test_cmp expect actual;;
-			esac &&
-			rm -f "$actual" actual expect
+				test_cmp $expect $actual;;
+			esac
 		else
 			# this is to help developing new tests.
 			cp "$actual" "$expect"
@@ -318,28 +273,49 @@ diff-tree --cc --patch-with-stat --summary master
 diff-tree --cc --patch-with-stat --summary side
 
 log master
+log --no-merge-graph master
 log -p master
+log -p --no-merge-graph master
 log --root master
+log --root --no-merge-graph master
 log --root -p master
+log --root -p --no-merge-graph master
 log --patch-with-stat master
+log --patch-with-stat --no-merge-graph master
 log --root --patch-with-stat master
+log --root --patch-with-stat --no-merge-graph master
 log --root --patch-with-stat --summary master
+log --root --patch-with-stat --summary --no-merge-graph master
 # improved by Timo's patch
 log --root -c --patch-with-stat --summary master
+log --root -c --patch-with-stat --summary --no-merge-graph master
 # improved by Timo's patch
 log --root --cc --patch-with-stat --summary master
+log --root --cc --patch-with-stat --summary --no-merge-graph master
 log --no-diff-merges -p --first-parent master
+log --no-diff-merges -p --first-parent --no-merge-graph master
 log --diff-merges=off -p --first-parent master
+log --diff-merges=off -p --first-parent --no-merge-graph master
 log --first-parent --diff-merges=off -p master
+log --first-parent --diff-merges=off -p --no-merge-graph master
 log -p --first-parent master
+log -p --first-parent --no-merge-graph master
 log -p --diff-merges=first-parent master
+log -p --diff-merges=first-parent --no-merge-graph master
 log --diff-merges=first-parent master
+log --diff-merges=first-parent --no-merge-graph master
 log -m -p --first-parent master
+log -m -p --first-parent --no-merge-graph master
 log -m -p master
+log -m -p --no-merge-graph master
 log --cc -m -p master
+log --cc -m -p --no-merge-graph master
 log -c -m -p master
+log -c -m -p --no-merge-graph master
 log -m --raw master
+log -m --raw --no-merge-graph master
 log -m --stat master
+log -m --stat --no-merge-graph master
 log -SF master
 log -S F master
 log -SF -p master
@@ -349,8 +325,11 @@ log -SF master --max-count=2
 log -GF master
 log -GF -p master
 log -GF -p --pickaxe-all master
+log -IA -IB -I1 -I2 -p --no-merge-graph master
 log -IA -IB -I1 -I2 -p master
+log --decorate --all --no-merge-graph
 log --decorate --all
+log --decorate=full --all --no-merge-graph
 log --decorate=full --all
 
 rev-list --parents HEAD
@@ -373,18 +352,25 @@ whatchanged -SF master
 :noellipses whatchanged -SF master
 whatchanged -SF -p master
 
+log --patch-with-stat master --no-merge-graph -- dir/
 log --patch-with-stat master -- dir/
 whatchanged --patch-with-stat master -- dir/
+log --patch-with-stat --summary --no-merge-graph master -- dir/
 log --patch-with-stat --summary master -- dir/
 whatchanged --patch-with-stat --summary master -- dir/
 
 show initial
 show --root initial
+show --no-merge-graph side
 show side
+show --no-merge-graph master
 show master
+show --no-merge-graph master
 show -c master
 show -m master
+show -m --no-merge-graph master
 show --first-parent master
+show --first-parent --no-merge-graph master
 show --stat side
 show --stat --summary side
 show --patch-with-stat side
@@ -456,18 +442,14 @@ diff-tree -R --stat --compact-summary initial mode
 EOF
 
 test_expect_success 'log -m matches pure log' '
-	git log master >result &&
-	process_diffs result >expected &&
-	git log -m >result &&
-	process_diffs result >actual &&
+	git log master >expected &&
+	git log -m >actual &&
 	test_cmp expected actual
 '
 
 test_expect_success 'log --diff-merges=on matches --diff-merges=separate' '
-	git log -p --diff-merges=separate master >result &&
-	process_diffs result >expected &&
-	git log -p --diff-merges=on master >result &&
-	process_diffs result >actual &&
+	git log -p --diff-merges=separate master >expected &&
+	git log -p --diff-merges=on master >actual &&
 	test_cmp expected actual
 '
 
@@ -477,20 +459,16 @@ test_expect_success 'deny wrong log.diffMerges config' '
 '
 
 test_expect_success 'git config log.diffMerges first-parent' '
-	git log -p --diff-merges=first-parent master >result &&
-	process_diffs result >expected &&
+	git log -p --diff-merges=first-parent master >expected &&
 	test_config log.diffMerges first-parent &&
-	git log -p --diff-merges=on master >result &&
-	process_diffs result >actual &&
+	git log -p --diff-merges=on master >actual &&
 	test_cmp expected actual
 '
 
 test_expect_success 'git config log.diffMerges first-parent vs -m' '
-	git log -p --diff-merges=first-parent master >result &&
-	process_diffs result >expected &&
+	git log -p --diff-merges=first-parent master >expected &&
 	test_config log.diffMerges first-parent &&
-	git log -p -m master >result &&
-	process_diffs result >actual &&
+	git log -p -m master >actual &&
 	test_cmp expected actual
 '
 
@@ -513,23 +491,17 @@ test_expect_success 'log -S requires an argument' '
 
 test_expect_success 'diff --cached on unborn branch' '
 	echo ref: refs/heads/unborn >.git/HEAD &&
-	git diff --cached >result &&
-	process_diffs result >actual &&
-	process_diffs "$TEST_DIRECTORY/t4013/diff.diff_--cached" >expected &&
-	test_cmp expected actual
+	git diff --cached >actual &&
+	test_cmp "$TEST_DIRECTORY/t4013/diff.diff_--cached" actual
 '
 
 test_expect_success 'diff --cached -- file on unborn branch' '
-	git diff --cached -- file0 >result &&
-	process_diffs result >actual &&
-	process_diffs "$TEST_DIRECTORY/t4013/diff.diff_--cached_--_file0" >expected &&
-	test_cmp expected actual
+	git diff --cached -- file0 >actual &&
+	test_cmp "$TEST_DIRECTORY/t4013/diff.diff_--cached_--_file0" actual
 '
 test_expect_success 'diff --line-prefix with spaces' '
-	git diff --line-prefix="| | | " --cached -- file0 >result &&
-	process_diffs result >actual &&
-	process_diffs "$TEST_DIRECTORY/t4013/diff.diff_--line-prefix_--cached_--_file0" >expected &&
-	test_cmp expected actual
+	git diff --line-prefix="| | | " --cached -- file0 >actual &&
+	test_cmp "$TEST_DIRECTORY/t4013/diff.diff_--line-prefix_--cached_--_file0" actual
 '
 
 test_expect_success 'diff-tree --stdin with log formatting' '

@@ -81,6 +81,15 @@ produced by `--stat`, etc.
 
 include::line-range-options.txt[]
 
+--merge-graph[=purpose|effect|summary|diagnosis|full]::
+--no-merge-graph::
+	A merge graph is output by default when a commit is shown which is a merge commit.
+	"--no-merge-graph" can be used to disable this graph, and "--merge-graph=..."  can be
+	used to change the format of the graph displayed, as detailed in the
+	<<_merge_graph,MERGE GRAPH>> section. When '=<format>' part is omitted, it defaults to 'summary'.
+	This default can be configured using the <<_format_mergegraph,format.mergegraph>> configuration option
+	(See <<_configuration,CONFIGURATION>> section).
+
 <revision-range>::
 	Show only commits in the specified revision range.  When no
 	<revision-range> is specified, it defaults to `HEAD` (i.e. the
@@ -126,6 +135,8 @@ occur once. On a commit, or on the merge if the commit would be hidden.
 include::diff-options.txt[]
 
 include::diff-generate-patch.txt[]
+
+include::merge-graph.txt[]
 
 EXAMPLES
 --------
@@ -255,6 +266,8 @@ but a glob that does not match any refs is silently ignored.
 This setting can be disabled by the `--no-notes` option,
 overridden by the `GIT_NOTES_DISPLAY_REF` environment variable,
 and overridden by the `--notes=<ref>` option.
+
+include::merge-graph-configuration.txt[]
 
 GIT
 ---

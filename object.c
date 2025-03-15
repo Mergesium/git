@@ -15,9 +15,19 @@ unsigned int get_max_object_index(void)
 	return the_repository->parsed_objects->obj_hash_size;
 }
 
+unsigned int repo_get_max_object_index(struct repository *r)
+{
+	return r->parsed_objects->obj_hash_size;
+}
+
 struct object *get_indexed_object(unsigned int idx)
 {
 	return the_repository->parsed_objects->obj_hash[idx];
+}
+
+struct object *repo_get_indexed_object(struct repository *r, unsigned int idx)
+{
+	return r->parsed_objects->obj_hash[idx];
 }
 
 static const char *object_type_strings[] = {
@@ -419,6 +429,20 @@ void object_array_filter(struct object_array *array,
 		}
 	}
 	array->nr = dst;
+}
+
+int object_array_check(struct object_array *array,
+			 object_array_each_func_t check, void *cb_data)
+{
+	unsigned nr = array->nr, src, dst;
+	int res = 0;
+	struct object_array_entry *objects = array->objects;
+
+	for (src = dst = 0; src < nr ; src++) {
+		res = check(&objects[src], cb_data);
+		if (res) break;
+	}
+	return res;
 }
 
 void object_array_clear(struct object_array *array)

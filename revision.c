@@ -15,6 +15,7 @@
 #include "patch-ids.h"
 #include "decorate.h"
 #include "log-tree.h"
+#include "log-topic.h"
 #include "string-list.h"
 #include "line-log.h"
 #include "mailmap.h"
@@ -298,6 +299,7 @@ static void mark_one_parent_uninteresting(struct rev_info *revs, struct commit *
 	}
 }
 
+
 void mark_parents_uninteresting(struct rev_info *revs, struct commit *commit)
 {
 	struct commit_stack pending = COMMIT_STACK_INIT;
@@ -316,7 +318,8 @@ void mark_parents_uninteresting(struct rev_info *revs, struct commit *commit)
 	commit_stack_clear(&pending);
 }
 
-static void add_pending_object_with_path(struct rev_info *revs,
+static void add_array_object_with_path(struct rev_info *revs,
+					 struct object_array *array,
 					 struct object *obj,
 					 const char *name, unsigned mode,
 					 const char *path)
@@ -339,20 +342,28 @@ static void add_pending_object_with_path(struct rev_info *revs,
 		strbuf_release(&buf);
 		return; /* do not add the commit itself */
 	}
-	add_object_array_with_path(obj, name, &revs->pending, mode, path);
+	add_object_array_with_path(obj, name, array, mode, path);
 }
 
-static void add_pending_object_with_mode(struct rev_info *revs,
+static void add_array_object_with_mode(struct rev_info *revs,
+					 struct object_array *array,
 					 struct object *obj,
 					 const char *name, unsigned mode)
 {
-	add_pending_object_with_path(revs, obj, name, mode, NULL);
+	add_array_object_with_path(revs, array, obj, name, mode, NULL);
+}
+
+static void add_array_object(struct rev_info *revs,
+			struct object_array *array,
+			struct object *obj, const char *name)
+{
+	add_array_object_with_mode(revs, array, obj, name, S_IFINVALID);
 }
 
 void add_pending_object(struct rev_info *revs,
 			struct object *obj, const char *name)
 {
-	add_pending_object_with_mode(revs, obj, name, S_IFINVALID);
+	add_array_object_with_mode(revs, &revs->pending, obj, name, S_IFINVALID);
 }
 
 void add_head_to_pending(struct rev_info *revs)
@@ -364,7 +375,7 @@ void add_head_to_pending(struct rev_info *revs)
 	obj = parse_object(revs->repo, &oid);
 	if (!obj)
 		return;
-	add_pending_object(revs, obj, "HEAD");
+	add_array_object(revs, &revs->pending, obj, "HEAD");
 }
 
 static struct object *get_reference(struct rev_info *revs, const char *name,
@@ -404,6 +415,7 @@ void add_pending_oid(struct rev_info *revs, const char *name,
 }
 
 static struct commit *handle_commit(struct rev_info *revs,
+					struct object_array *array,
 				    struct object_array_entry *entry)
 {
 	struct object *object = entry->item;
@@ -453,6 +465,9 @@ static struct commit *handle_commit(struct rev_info *revs,
 			if (!revs->topo_order || !generation_numbers_enabled(the_repository))
 				revs->limited = 1;
 		}
+		if (revs->describe) {
+			describe_init_head(revs->repo, revs->describe, commit, DECORATION_REF_TAG);
+		}
 		if (revs->sources) {
 			char **slot = revision_sources_at(revs->sources, commit);
 
@@ -474,7 +489,7 @@ static struct commit *handle_commit(struct rev_info *revs,
 			mark_tree_contents_uninteresting(revs->repo, tree);
 			return NULL;
 		}
-		add_pending_object_with_path(revs, object, name, mode, path);
+		add_array_object_with_path(revs, array, object, name, mode, path);
 		return NULL;
 	}
 
@@ -486,7 +501,7 @@ static struct commit *handle_commit(struct rev_info *revs,
 			return NULL;
 		if (flags & UNINTERESTING)
 			return NULL;
-		add_pending_object_with_path(revs, object, name, mode, path);
+		add_array_object_with_path(revs, array, object, name, mode, path);
 		return NULL;
 	}
 	die("%s is unknown object", name);
@@ -910,16 +925,14 @@ static int compact_treesame(struct rev_info *revs, struct commit *commit, unsign
 
 static unsigned update_treesame(struct rev_info *revs, struct commit *commit)
 {
-	if (commit->parents && commit->parents->next) {
+	struct treesame_state *st;
+	if (commit->parents && commit->parents->next &&
+		!!(st = lookup_decoration(&revs->treesame, &commit->object))) {
 		unsigned n;
-		struct treesame_state *st;
 		struct commit_list *p;
 		unsigned relevant_parents;
 		unsigned relevant_change, irrelevant_change;
 
-		st = lookup_decoration(&revs->treesame, &commit->object);
-		if (!st)
-			die("update_treesame %s", oid_to_hex(&commit->object.oid));
 		relevant_parents = 0;
 		relevant_change = irrelevant_change = 0;
 		for (p = commit->parents, n = 0; p; n++, p = p->next) {
@@ -966,7 +979,18 @@ static void try_to_simplify_commit(struct rev_info *revs, struct commit *commit)
 	if (!revs->prune)
 		return;
 
-	if (!get_commit_tree(commit))
+	/* If the commit matches the selection flags,
+	 * show it. Otherwise, simplify it away.
+	 */
+	if (revs->simplify_by_flags) {
+//		fprintf(stderr, "... simplify_by_flags %s %06x\n", chex(commit), commit->object.flags);
+		if (!(commit->object.flags & revs->simplify_by_flags)) {
+			commit->object.flags |= TREESAME;
+		}
+		return;
+	}
+
+	if (!repo_get_commit_tree(revs->repo, commit))
 		return;
 
 	if (!commit->parents) {
@@ -1142,6 +1166,11 @@ static int process_parents(struct rev_info *revs, struct commit *commit,
 			if (revs->exclude_first_parent_only)
 				break;
 		}
+#if TRACE
+fprintf(stderr, "%s:%i %s early return\n", __FUNCTION__, __LINE__,
+	find_unique_abbrev(&commit->object.oid, 7));
+#endif
+
 		return 0;
 	}
 
@@ -1159,9 +1188,19 @@ static int process_parents(struct rev_info *revs, struct commit *commit,
 
 	for (parent = commit->parents; parent; parent = parent->next) {
 		struct commit *p = parent->item;
-		int gently = revs->ignore_missing_links ||
-			     revs->exclude_promisor_objects;
-		if (repo_parse_commit_gently(revs->repo, p, gently) < 0) {
+
+		if (revs->describe)
+			describe_update_data(revs->repo, revs->describe, commit, parent, DECORATION_NONE);
+
+		if (!!revs->simplify_by_flags && !!(p->object.flags & UNINTERESTING))
+			continue;
+
+		/*
+			* If this is an uninteresting first parent, walking normally
+			* ends here. If a name is still needed for describe, keep walking
+			* past this boundary until a name is found.
+			*/
+		if (repo_parse_commit_gently(revs->repo, p, 1) < 0) {
 			if (revs->exclude_promisor_objects &&
 			    is_promisor_object(&p->object.oid)) {
 				if (revs->first_parent_only)
@@ -1169,7 +1208,6 @@ static int process_parents(struct rev_info *revs, struct commit *commit,
 				continue;
 			}
 			// return -1;
-			continue; // On missing commit, try to find others.
 		}
 		if (revs->sources) {
 			char **slot = revision_sources_at(revs->sources, p);
@@ -1185,6 +1223,7 @@ static int process_parents(struct rev_info *revs, struct commit *commit,
 			if (queue)
 				prio_queue_put(queue, p);
 		}
+
 		if (revs->first_parent_only)
 			break;
 	}
@@ -1675,6 +1714,7 @@ void add_reflogs_to_pending(struct rev_info *revs, unsigned flags)
 }
 
 static void add_cache_tree(struct cache_tree *it, struct rev_info *revs,
+			   struct object_array *array,
 			   struct strbuf *path, unsigned int flags)
 {
 	size_t baselen = path->len;
@@ -1683,14 +1723,14 @@ static void add_cache_tree(struct cache_tree *it, struct rev_info *revs,
 	if (it->entry_count >= 0) {
 		struct tree *tree = lookup_tree(revs->repo, &it->oid);
 		tree->object.flags |= flags;
-		add_pending_object_with_path(revs, &tree->object, "",
+		add_array_object_with_path(revs, array, &tree->object, "",
 					     040000, path->buf);
 	}
 
 	for (i = 0; i < it->subtree_nr; i++) {
 		struct cache_tree_sub *sub = it->down[i];
 		strbuf_addf(path, "%s%s", baselen ? "/" : "", sub->name);
-		add_cache_tree(sub->cache_tree, revs, path, flags);
+		add_cache_tree(sub->cache_tree, revs, array, path, flags);
 		strbuf_setlen(path, baselen);
 	}
 
@@ -1715,13 +1755,13 @@ static void do_add_index_objects_to_pending(struct rev_info *revs,
 		if (!blob)
 			die("unable to add index blob to traversal");
 		blob->object.flags |= flags;
-		add_pending_object_with_path(revs, &blob->object, "",
+		add_array_object_with_path(revs, &revs->pending, &blob->object, "",
 					     ce->ce_mode, ce->name);
 	}
 
 	if (istate->cache_tree) {
 		struct strbuf path = STRBUF_INIT;
-		add_cache_tree(istate->cache_tree, revs, &path, flags);
+		add_cache_tree(istate->cache_tree, revs, &revs->pending, &path, flags);
 		strbuf_release(&path);
 	}
 }
@@ -1779,7 +1819,9 @@ static void add_alternate_refs_to_pending(struct rev_info *revs,
 	for_each_alternate_ref(add_one_alternate_ref, &data);
 }
 
-static int add_parents_only(struct rev_info *revs, const char *arg_, int flags,
+static int add_parents_only(struct rev_info *revs,
+				struct object_array *array,
+				const char *arg_, int flags,
 			    int exclude_parent)
 {
 	struct object_id oid;
@@ -1820,7 +1862,7 @@ static int add_parents_only(struct rev_info *revs, const char *arg_, int flags,
 		it = &parents->item->object;
 		it->flags |= flags;
 		add_rev_cmdline(revs, it, arg_, REV_CMD_PARENTS_ONLY, flags);
-		add_pending_object(revs, it, arg);
+		add_array_object(revs, array, it, arg);
 	}
 	return 1;
 }
@@ -1936,7 +1978,9 @@ static int dotdot_missing(const char *arg, char *dotdot,
 }
 
 static int handle_dotdot_1(const char *arg, char *dotdot,
-			   struct rev_info *revs, int flags,
+			   struct rev_info *revs,
+			   struct object_array *array,
+			   int flags,
 			   int cant_be_filename,
 			   struct object_context *a_oc,
 			   struct object_context *b_oc)
@@ -2004,13 +2048,15 @@ static int handle_dotdot_1(const char *arg, char *dotdot,
 	b_obj->flags |= b_flags;
 	add_rev_cmdline(revs, a_obj, a_name, REV_CMD_LEFT, a_flags);
 	add_rev_cmdline(revs, b_obj, b_name, REV_CMD_RIGHT, b_flags);
-	add_pending_object_with_path(revs, a_obj, a_name, a_oc->mode, a_oc->path);
-	add_pending_object_with_path(revs, b_obj, b_name, b_oc->mode, b_oc->path);
+	add_array_object_with_path(revs, array, a_obj, a_name, a_oc->mode, a_oc->path);
+	add_array_object_with_path(revs, array, b_obj, b_name, b_oc->mode, b_oc->path);
 	return 0;
 }
 
 static int handle_dotdot(const char *arg,
-			 struct rev_info *revs, int flags,
+			 struct rev_info *revs,
+			 struct object_array *array,
+			 int flags,
 			 int cant_be_filename)
 {
 	struct object_context a_oc, b_oc;
@@ -2024,7 +2070,7 @@ static int handle_dotdot(const char *arg,
 	memset(&b_oc, 0, sizeof(b_oc));
 
 	*dotdot = '\0';
-	ret = handle_dotdot_1(arg, dotdot, revs, flags, cant_be_filename,
+	ret = handle_dotdot_1(arg, dotdot, revs, array, flags, cant_be_filename,
 			      &a_oc, &b_oc);
 	*dotdot = '.';
 
@@ -2034,7 +2080,9 @@ static int handle_dotdot(const char *arg,
 	return ret;
 }
 
-static int handle_revision_arg_1(const char *arg_, struct rev_info *revs, int flags, unsigned revarg_opt)
+static int handle_revision_arg_1(const char *arg_, struct rev_info *revs,
+	struct object_array *array,
+	int flags, unsigned revarg_opt)
 {
 	struct object_context oc;
 	char *mark;
@@ -2055,20 +2103,20 @@ static int handle_revision_arg_1(const char *arg_, struct rev_info *revs, int fl
 		return -1;
 	}
 
-	if (!handle_dotdot(arg, revs, flags, revarg_opt))
+	if (!handle_dotdot(arg, revs, array, flags, revarg_opt))
 		return 0;
 
 	mark = strstr(arg, "^@");
 	if (mark && !mark[2]) {
 		*mark = 0;
-		if (add_parents_only(revs, arg, flags, 0))
+		if (add_parents_only(revs, array, arg, flags, 0))
 			return 0;
 		*mark = '^';
 	}
 	mark = strstr(arg, "^!");
 	if (mark && !mark[2]) {
 		*mark = 0;
-		if (!add_parents_only(revs, arg, flags ^ (UNINTERESTING | BOTTOM), 0))
+		if (!add_parents_only(revs, array, arg, flags ^ (UNINTERESTING | BOTTOM), 0))
 			*mark = '^';
 	}
 	mark = strstr(arg, "^-");
@@ -2083,7 +2131,7 @@ static int handle_revision_arg_1(const char *arg_, struct rev_info *revs, int fl
 		}
 
 		*mark = 0;
-		if (!add_parents_only(revs, arg, flags ^ (UNINTERESTING | BOTTOM), exclude_parent))
+		if (!add_parents_only(revs, array, arg, flags ^ (UNINTERESTING | BOTTOM), exclude_parent))
 			*mark = '^';
 	}
 
@@ -2104,14 +2152,14 @@ static int handle_revision_arg_1(const char *arg_, struct rev_info *revs, int fl
 	if (!object)
 		return revs->ignore_missing ? 0 : -1;
 	add_rev_cmdline(revs, object, arg_, REV_CMD_REV, flags ^ local_flags);
-	add_pending_object_with_path(revs, object, arg, oc.mode, oc.path);
+	add_array_object_with_path(revs, array, object, arg, oc.mode, oc.path);
 	free(oc.path);
 	return 0;
 }
 
 int handle_revision_arg(const char *arg, struct rev_info *revs, int flags, unsigned revarg_opt)
 {
-	int ret = handle_revision_arg_1(arg, revs, flags, revarg_opt);
+	int ret = handle_revision_arg_1(arg, revs, &revs->pending, flags, revarg_opt);
 	if (!ret)
 		revs->rev_input_given = 1;
 	return ret;
@@ -2237,6 +2285,10 @@ static int handle_revision_opt(struct rev_info *revs, int argc, const char **arg
 	} else if ((argcount = parse_long_opt("until", argv, &optarg))) {
 		revs->min_age = approxidate(optarg);
 		return argcount;
+	} else if (skip_prefix(arg, "--watch=", &optarg)) {
+		if (!handle_revision_arg_1(optarg, revs, &revs->watch, 0, REVARG_COMMITTISH)) {
+			revs->first_parent_only = 1;
+		} else return 0;
 	} else if (!strcmp(arg, "--no-first-parent")) {
 		revs->first_parent_only = 0;
 		revs->merges_imply_patch = 0;
@@ -2408,6 +2460,11 @@ static int handle_revision_opt(struct rev_info *revs, int argc, const char **arg
 	} else if (!strcmp(arg, "--show-notes") || !strcmp(arg, "--notes")) {
 		enable_default_display_notes(&revs->notes_opt, &revs->show_notes);
 		revs->show_notes_given = 1;
+	} else if (!strcmp(arg, "--show-merge-graph") ||
+			!strcmp(arg, "--merge-graph")) {
+		enable_display_merge_graph(&revs->merge_graph_opt,
+			&revs->show_merge_graph, DEFAULT_MERGE_FORMAT_SHOW);
+		revs->show_merge_graph_given = 1;
 	} else if (!strcmp(arg, "--show-signature")) {
 		revs->show_signature = 1;
 	} else if (!strcmp(arg, "--no-show-signature")) {
@@ -2430,6 +2487,14 @@ static int handle_revision_opt(struct rev_info *revs, int argc, const char **arg
 	} else if (!strcmp(arg, "--no-notes")) {
 		disable_display_notes(&revs->notes_opt, &revs->show_notes);
 		revs->show_notes_given = 1;
+	} else if (!strcmp(arg, "--no-merge-graph")) {
+		disable_display_merge_graph(&revs->merge_graph_opt,
+			&revs->show_merge_graph);
+		revs->show_merge_graph_given = 1;
+	} else if (skip_prefix(arg, "--merge-graph=", &optarg)) {
+		enable_display_merge_graph(&revs->merge_graph_opt,
+			&revs->show_merge_graph, parse_merge_graph_format(optarg));
+		revs->show_merge_graph_given = 1;
 	} else if (!strcmp(arg, "--standard-notes")) {
 		revs->show_notes_given = 1;
 		revs->notes_opt.use_default_notes = 1;
@@ -2454,6 +2519,8 @@ static int handle_revision_opt(struct rev_info *revs, int argc, const char **arg
 		revs->show_root_diff = 1;
 	} else if (!strcmp(arg, "--no-commit-id")) {
 		revs->no_commit_id = 1;
+	} else if (!strcmp(arg, "--no-topical-commit-ids")) {
+		revs->no_topical_commit_ids = 1;
 	} else if (!strcmp(arg, "--always")) {
 		revs->always_show_header = 1;
 	} else if (!strcmp(arg, "--no-abbrev")) {
@@ -2857,7 +2924,7 @@ int setup_revisions(int argc, const char **argv, struct rev_info *revs, struct s
 		if (get_oid_with_context(revs->repo, revs->def, 0, &oid, &oc))
 			diagnose_missing_default(revs->def);
 		object = get_reference(revs, revs->def, &oid, 0);
-		add_pending_object_with_mode(revs, object, revs->def, oc.mode);
+		add_array_object_with_mode(revs, &revs->pending, object, revs->def, oc.mode);
 	}
 
 	if (revs->diffopt.objfind)
@@ -2925,10 +2992,10 @@ int setup_revisions(int argc, const char **argv, struct rev_info *revs, struct s
 }
 void clear_revisions(struct rev_info *revs)
 {
-	clear_rev_cmdline(revs);
 	object_array_clear(&revs->pending);
 	// free(revs->pending);
 	diff_free(&revs->diffopt);
+	free_describe_slab(revs->describe);
 }
 void free_revisions(struct rev_info *revs)
 {
@@ -2959,7 +3026,11 @@ static int remove_duplicate_parents(struct rev_info *revs, struct commit *commit
 	while ((p = *pp) != NULL) {
 		struct commit *parent = p->item;
 		if (parent->object.flags & TMP_MARK) {
+#if TRACE
+fprintf(stderr, "%p remove_dup %s\n", p, oid_to_hex(&p->item->object.oid));
+#endif
 			*pp = p->next;
+			free(p);
 			if (ts)
 				compact_treesame(revs, commit, surviving_parents);
 			continue;
@@ -3154,6 +3225,17 @@ static struct commit_list **simplify_one(struct rev_info *revs, struct commit *c
 	if (st->simplified)
 		return tail;
 
+	if (revs->simplify_by_flags) {
+		if (commit->parents && commit->parents->next) {
+			if (!(commit->object.flags & revs->simplify_by_flags)) {
+				if ((commit->parents->next->item->object.flags & ((1<<16) || (1<<17)))) {
+					st->simplified = commit->parents->next->item;
+				} else {
+				}
+				return tail;
+			}
+		}
+	}
 	/*
 	 * An UNINTERESTING commit simplifies to itself, so does a
 	 * root commit.  We do not rewrite parents of such commit
@@ -3163,21 +3245,44 @@ static struct commit_list **simplify_one(struct rev_info *revs, struct commit *c
 		st->simplified = commit;
 		return tail;
 	}
+	if (revs->simplify_by_flags) {
+		if (!(commit->object.flags & revs->simplify_by_flags)) {
+			if ((commit->object.flags & ((1<<16) || (1<<17)))) {
+				commit->object.flags |= TREESAME;
+			} else  {
+				st->simplified = commit;
+				return tail;
+			}
+		}
+			else {
+				st->simplified = commit;
 
+			if ((commit->object.flags & ((1<<16) || (1<<17)))) {
+			} else  {
+				return tail;
+			}
+
+			}
+	}
 	/*
 	 * Do we know what commit all of our parents that matter
 	 * should be rewritten to?  Otherwise we are not ready to
 	 * rewrite this one yet.
 	 */
+//	if (!st->simplified)
 	for (cnt = 0, p = commit->parents; p; p = p->next) {
 		pst = locate_simplify_state(revs, p->item);
 		if (!pst->simplified) {
 			tail = &commit_list_insert(p->item, tail)->next;
 			cnt++;
 		}
+//		if (revs->simplify_by_flags && (commit->object.flags & TREESAME))
+//				break;
 		if (revs->first_parent_only)
 			break;
 	}
+//	else
+//		cnt = 0;
 	if (cnt) {
 		tail = &commit_list_insert(commit, tail)->next;
 		return tail;
@@ -3189,16 +3294,24 @@ static struct commit_list **simplify_one(struct rev_info *revs, struct commit *c
 	 * always TREESAME to its simplification.
 	 */
 	for (p = commit->parents; p; p = p->next) {
+		assert(p->item);
 		pst = locate_simplify_state(revs, p->item);
+		assert(pst->simplified);
 		p->item = pst->simplified;
 		if (revs->first_parent_only)
 			break;
 	}
 
+	if (revs->simplify_by_flags) {
+		return tail;
+	}
+
 	if (revs->first_parent_only)
 		cnt = 1;
-	else
+	else// if (!revs->simplify_by_flags)
 		cnt = remove_duplicate_parents(revs, commit);
+//	else
+//		cnt = 0;
 
 	/*
 	 * It is possible that we are a merge and one side branch
@@ -3610,7 +3723,7 @@ int prepare_revision_walk(struct rev_info *revs)
 	revs->pending.objects = NULL;
 	for (i = 0; i < requested.nr; i++) {
 		struct object_array_entry *e = requested.objects + i;
-		struct commit *commit = handle_commit(revs, e);
+		struct commit *commit = handle_commit(revs, &revs->pending, e);
 		if (commit) {
 			if (!(commit->object.flags & SEEN)) {
 				commit->object.flags |= SEEN;
@@ -3927,7 +4040,7 @@ enum commit_action get_commit_action(struct rev_info *revs, struct commit *commi
 
 define_commit_slab(saved_parents, struct commit_list *);
 
-#define EMPTY_PARENT_LIST ((struct commit_list *)-1)
+static struct commit_list EMPTY_PARENT_LIST;
 
 /*
  * You may only call save_parents() once per commit (this is checked
@@ -3955,34 +4068,119 @@ static void save_parents(struct rev_info *revs, struct commit *commit)
 	 */
 	if (*pp)
 		return;
-	if (commit->parents)
+
+	if (commit->parents) {
 		*pp = copy_commit_list(commit->parents);
+#if TRACE
+fprintf(stderr, "%s:%i %s save_parents %p\n", __FUNCTION__, __LINE__,
+	find_unique_abbrev(&commit->object.oid, 7), *pp);
+#endif
+	} else
+		*pp = &EMPTY_PARENT_LIST;
+}
+
+#if 0
+#define slab_for_each_saved_parents(r, s, c, p) \
+	for (i = 0, c = object_as_type(repo_get_indexed_object(r,i), OBJ_COMMIT, 1), p = s->slab[i]; i < s->slab_count; ++i)
+
+static void restore_parents_1(struct commit_list **d, struct commit *c, unsigned int i)
+{
+#if TRACE
+	if (d && *d && c)
+		fprintf(stderr, "_______________ foreach commit @ %s\n", find_unique_abbrev(&c->object.oid, 7));
 	else
-		*pp = EMPTY_PARENT_LIST;
+		fprintf(stderr, "_______________ no data @ %u -> %s\n", i, find_unique_abbrev(&c->object.oid, 7));
+#endif	
+	c->object.flags &= ~( 0
+		| SEEN
+		| UNINTERESTING
+//		| TREESAME
+		| SHOWN
+//		| TMP_MARK
+//		| BOUNDARY
+//		| CHILD_SHOWN
+		| ADDED
+//		| SYMMETRIC_LEFT
+//		| PATCHSAME
+//		| BOTTOM
+//		| NOT_USER_GIVEN
+//		| TRACK_LINEAR
+//		| PULL_MERGE
+		);
+}
+
+static void restore_parents(struct rev_info *revs)
+{
+//	struct commit *c;
+//	struct commit_list **d;
+//	unsigned int i;
+fprintf(stderr, "%s:%i\n", __FUNCTION__, __LINE__);
+if (revs->saved_parents_slab)
+	walk_saved_parents(revs->repo, revs->saved_parents_slab, restore_parents_1);
+
+//	if (revs->saved_parents_slab)
+//		slab_for_each_saved_parents(revs->repo, revs->saved_parents_slab, c, d) {
+//			if (d && *d && c)
+//				fprintf(stderr, "_______________ foreach commit @ %s\n", find_unique_abbrev(&c->object.oid, 7));
+//			else
+//				fprintf(stderr, "_______________ no data @ %u\n", i);
+//		}
+}
+#endif
+
+static void free_saved_parents_list(struct commit_list **list)
+{
+	if (*list != &EMPTY_PARENT_LIST) {
+#if TRACE
+fprintf(stderr, "%s:%i %p free_saved_parents\n", __FUNCTION__, __LINE__,
+	*list);
+#endif
+		free_commit_list(*list);
+	}
 }
 
 static void free_saved_parents(struct rev_info *revs)
 {
-	if (revs->saved_parents_slab)
-		clear_saved_parents(revs->saved_parents_slab);
+	if (revs->saved_parents_slab) {
+		deep_clear_saved_parents(revs->saved_parents_slab, free_saved_parents_list);
+		free(revs->saved_parents_slab);
+	}
 }
 
 struct commit_list *get_saved_parents(struct rev_info *revs, const struct commit *commit)
 {
 	struct commit_list *parents;
 
-	if (!revs->saved_parents_slab)
+#if TRACE
+fprintf(stderr, "%s:%i %s ?\n", __FUNCTION__, __LINE__,
+	find_unique_abbrev(&commit->object.oid, 7));
+#endif
+
+	if (!revs || !revs->saved_parents_slab)
 		return commit->parents;
 
 	parents = *saved_parents_at(revs->saved_parents_slab, commit);
-	if (parents == EMPTY_PARENT_LIST)
+#if TRACE
+fprintf(stderr, "%s:%i %s = %s\n", __FUNCTION__, __LINE__,
+	find_unique_abbrev(&commit->object.oid, 7),
+	(parents == &EMPTY_PARENT_LIST) ? "NULL" :
+	!parents ? "commit->parents" : "slab->parents");
+#endif
+	if (parents == &EMPTY_PARENT_LIST)
 		return NULL;
+	else if (!parents)
+		return commit->parents;
 	return parents;
 }
 
 enum commit_action simplify_commit(struct rev_info *revs, struct commit *commit)
 {
 	enum commit_action action = get_commit_action(revs, commit);
+
+	if (action == commit_show &&
+		revs->watch.nr && !object_array_check(&revs->watch, updates_topic, commit)) {
+		action = commit_ignore;
+	}
 
 	if (action == commit_show &&
 	    revs->prune && revs->dense && want_ancestry(revs)) {
@@ -3992,7 +4190,7 @@ enum commit_action simplify_commit(struct rev_info *revs, struct commit *commit)
 		 * were elided.  So we save the parents on the side
 		 * when --full-diff is in effect.
 		 */
-		if (revs->full_diff)
+		if (revs->full_diff || revs->describe)
 			save_parents(revs, commit);
 		if (rewrite_parents(revs, commit, rewrite_one) < 0)
 			return commit_error;
@@ -4245,6 +4443,7 @@ struct commit *get_revision(struct rev_info *revs)
 	if (c && revs->graph)
 		graph_update(revs->graph, c);
 	if (!c) {
+//		restore_parents(revs);
 		free_saved_parents(revs);
 		if (revs->previous_parents) {
 			free_commit_list(revs->previous_parents);

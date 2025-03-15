@@ -11,6 +11,13 @@ have limited your view of history: for example, if you are
 only interested in changes related to a certain directory or
 file.
 
+If the commit is a merge, and if the pretty-format
+is not 'oneline', 'email' or 'raw', an additional line is appended
+after the commit message body, containing either 'Merge graph:' or
+'History join graph:', depending on whether the merge have a common
+ancestor or are unrelated histories (See "<<_merge_graph,MERGE GRAPH>>" section for
+details)
+
 There are several built-in formats, and you can define
 additional formats by setting a pretty.<name>
 config option to either another format name, or a
@@ -170,6 +177,7 @@ The placeholders are:
 - Placeholders that expand to information extracted from the commit:
 '%H':: commit hash
 '%h':: abbreviated commit hash
+'%it':: topical commit identifier
 '%T':: tree hash
 '%t':: abbreviated tree hash
 '%P':: parent hashes
@@ -238,6 +246,7 @@ The placeholders are:
 '%f':: sanitized subject line, suitable for a filename
 '%b':: body
 '%B':: raw body (unwrapped subject and body)
+'%M':: merge graph (or blank for octopus or non-merge commits)
 ifndef::git-rev-list[]
 '%N':: commit notes
 endif::git-rev-list[]

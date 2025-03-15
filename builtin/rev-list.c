@@ -716,6 +716,7 @@ int cmd_rev_list(int argc, const char **argv, const char *prefix)
 	if (arg_missing_action == MA_PRINT)
 		oidset_init(&missing_objects, DEFAULT_OIDSET_SIZE);
 
+	load_ref_decorations(NULL, DECORATE_SHORT_REFS);
 	traverse_commit_list_filtered(
 		&revs, show_commit, show_object, &info,
 		(arg_print_omitted ? &omitted_objects : NULL));

@@ -126,6 +126,8 @@ include::pretty-formats.txt[]
 
 include::diff-format.txt[]
 
+include::merge-graph.txt[]
+
 GIT
 ---
 Part of the linkgit:git[1] suite

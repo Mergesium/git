@@ -1,3 +1,4 @@
+// #include "alloc.h"
 #include "cache.h"
 #include "commit-reach.h"
 #include "config.h"
@@ -6,6 +7,7 @@
 #include "repository.h"
 #include "tmp-objdir.h"
 #include "commit.h"
+#include "commit-reach.h"
 #include "tag.h"
 #include "graph.h"
 #include "log-tree.h"
@@ -23,7 +25,7 @@
 #include "range-diff.h"
 #include "strmap.h"
 
-static int decoration_loaded;
+int decoration_loaded;
 static int decoration_flags;
 
 static char decoration_colors[][COLOR_MAXLEN] = {
@@ -34,6 +36,7 @@ static char decoration_colors[][COLOR_MAXLEN] = {
 	GIT_COLOR_BOLD_MAGENTA,	/* REF_STASH */
 	GIT_COLOR_BOLD_CYAN,	/* REF_HEAD */
 	GIT_COLOR_BOLD_BLUE,	/* GRAFTED */
+	GIT_COLOR_BOLD_WHITE,	/* LABEL */
 };
 
 static const char *color_decorate_slots[] = {
@@ -43,6 +46,7 @@ static const char *color_decorate_slots[] = {
 	[DECORATION_REF_STASH]	= "stash",
 	[DECORATION_REF_HEAD]	= "HEAD",
 	[DECORATION_GRAFTED]	= "grafted",
+	[DECORATION_LABEL]		= "label",
 };
 
 static const char *decorate_get_color(int decorate_use_color, enum decoration_type ix)
@@ -156,6 +160,7 @@ static int add_ref_decoration(const char *refname, const struct object_id *oid,
 {
 	struct object *obj;
 	enum object_type objtype;
+	struct object_info oi = {.typep = &objtype,};
 	enum decoration_type deco_type = DECORATION_NONE;
 	struct decoration_filter *filter = (struct decoration_filter *)cb_data;
 
@@ -178,9 +183,13 @@ static int add_ref_decoration(const char *refname, const struct object_id *oid,
 		return 0;
 	}
 
-	objtype = oid_object_info(the_repository, oid, NULL);
-	if (objtype < 0)
+	if (oid_object_info_extended(the_repository, oid, &oi,
+						OBJECT_INFO_SKIP_FETCH_OBJECT |
+						(filter && filter->skip_uncached ?
+						OBJECT_INFO_SKIP_UNCACHED :
+						OBJECT_INFO_LOOKUP_REPLACE)) < 0)
 		return 0;
+
 	obj = lookup_object_by_type(the_repository, oid, objtype);
 
 	if (starts_with(refname, "refs/heads/"))
@@ -217,6 +226,8 @@ static int add_graft_decoration(const struct commit_graft *graft, void *cb_data)
 
 void load_ref_decorations(struct decoration_filter *filter, int flags)
 {
+//	fprintf(stderr,_("report from %s at %s:%i\n"), __FUNCTION__, __FILE__, __LINE__);
+	assert(!decoration_loaded);
 	if (!decoration_loaded) {
 		if (filter) {
 			struct string_list_item *item;
@@ -244,6 +255,30 @@ void load_only_head_decorations(struct repository *r)
 		decoration_loaded = 1;
 		decoration_flags = DECORATE_SHORT_REFS;
 		refs_for_each_fullref_in(get_main_ref_store(r), "refs/heads/", add_ref_decoration, NULL);
+	}
+}
+
+void load_only_tag_decorations(struct repository *r)
+{
+//	fprintf(stderr,_("report from %s at %s:%i\n"), __FUNCTION__, __FILE__, __LINE__);
+	// assert(!decoration_loaded);
+	if (!decoration_loaded) {
+		decoration_loaded = 1;
+		decoration_flags = DECORATE_SHORT_REFS;
+		refs_for_each_fullref_in(get_main_ref_store(r), "refs/tags/", add_ref_decoration, NULL);
+		head_ref(add_ref_decoration, NULL);
+	}
+}
+
+void load_only_cached_decorations(struct repository *r)
+{
+	if (!decoration_loaded) {
+		struct decoration_filter filter = {.skip_uncached = 1,};
+		decoration_loaded = 1;
+		decoration_flags = DECORATE_SHORT_REFS;
+		for_each_ref(add_ref_decoration, &filter);
+		head_ref(add_ref_decoration, &filter);
+		for_each_commit_graft(add_graft_decoration, &filter);
 	}
 }
 
@@ -662,6 +697,72 @@ static void next_commentary_block(struct rev_info *opt, struct strbuf *sb)
 	opt->shown_dashes = 1;
 }
 
+static void graph(struct rev_info *opt, struct commit *commit,
+	struct strbuf *buf)
+{
+	struct merge_insight insight = {
+		.format = opt->merge_graph_opt.format,
+		.want_merge_graph = opt->show_merge_graph,
+		.show_topical_commit_ids = 1,
+	};
+	struct commit *base = NULL;
+	assert(commit->parents);
+	/* FIXME: t7007.4 needs multiple commits */
+	assert(commit->parents->next);
+	assert(!commit->parents->next->next);
+	init_merge_insight(&insight);
+
+	struct repository graph_repo;
+
+	if (repo_init(&graph_repo, opt->repo->gitdir, opt->repo->worktree))
+		die("failed to init temporary graph repo");
+
+	graph_repo.name_decoration.name = "merge pivots";
+	graph_repo.name_decoration.next = the_repository;
+	assert(graph_repo.commit_graph_data_slab.slab_size);
+	assert(graph_repo.commit_graph_data_slab.stride == 1);
+//	struct commit *merge_commit = alloc_commit_node(&graph_repo);
+//		
+//	oidcpy(&merge_commit->object.oid, &commit->object.oid);
+	struct commit *merge_commit = lookup_commit(&graph_repo, &commit->object.oid);
+
+//	parse_commit_or_die (merge_commit);
+	if (repo_parse_commit(&graph_repo, merge_commit))
+		die("fail to parse commit into graph repo");
+
+	repo_parse_commit_gently(&graph_repo, merge_commit->parents->item, 1);
+	repo_parse_commit_gently(&graph_repo, merge_commit->parents->next->item, 1);
+	describe_init_head(&graph_repo, &insight.describe, merge_commit, DECORATION_REF_TAG);
+	// FIXME: This should init all merged branched, not just first
+	describe_init_head(&graph_repo, &insight.describe, merge_commit->parents->next->item, DECORATION_NONE);
+
+	struct commit *common_ancestor = repo_get_merge_pivots(
+			&graph_repo,
+			merge_commit->parents->item,
+			merge_commit->parents->next->item,
+			&base,
+			&insight);
+
+	strbuf_addf(buf, "%c%s%c",
+		opt->diffopt.line_termination,
+		(base || common_ancestor) ?
+			_("Merge graph:") :
+			_("History join graph:"),
+		opt->diffopt.line_termination);
+	
+
+	merge_graph(&graph_repo, buf,
+		merge_commit->parents->item,
+		merge_commit->parents->next->item,
+		base, common_ancestor,
+		&insight,
+		merge_commit, opt->merge_graph_opt.format);
+
+	free_merge_insight(&insight);
+	repo_clear(&graph_repo);
+}
+
+
 void show_log(struct rev_info *opt)
 {
 	struct strbuf msgbuf = STRBUF_INIT;
@@ -777,7 +878,14 @@ void show_log(struct rev_info *opt)
 		show_signature(opt, commit);
 		show_mergetag(opt, commit);
 	}
-
+	if (opt->show_merge_graph &&
+			commit->parents &&
+			commit->parents->next &&
+			!commit->parents->next->next) {
+		struct strbuf buf = STRBUF_INIT;
+		graph(opt, commit, &buf);
+		ctx.merge_graph = strbuf_detach(&buf, NULL);
+	}
 	if (opt->show_notes) {
 		int raw;
 		struct strbuf notebuf = STRBUF_INIT;
@@ -806,6 +914,7 @@ void show_log(struct rev_info *opt)
 	ctx.color = opt->diffopt.use_color;
 	ctx.expand_tabs_in_log = opt->expand_tabs_in_log;
 	ctx.output_encoding = get_log_output_encoding();
+//	ctx.revision_describe = opt->describe;
 	ctx.rev = opt;
 	if (opt->from_ident.mail_begin && opt->from_ident.name_begin)
 		ctx.from_ident = &opt->from_ident;
@@ -815,6 +924,13 @@ void show_log(struct rev_info *opt)
 
 	if (opt->add_signoff)
 		append_signoff(&msgbuf, 0, APPEND_SIGNOFF_DEDUP);
+
+	if ((ctx.fmt != CMIT_FMT_USERFORMAT) &&
+	    ctx.merge_graph && *ctx.merge_graph) {
+		if (cmit_fmt_is_mail(ctx.fmt))
+			next_commentary_block(opt, &msgbuf);
+		strbuf_addstr(&msgbuf, ctx.merge_graph);
+	}
 
 	if ((ctx.fmt != CMIT_FMT_USERFORMAT) &&
 	    ctx.notes_message && *ctx.notes_message) {
@@ -846,6 +962,7 @@ void show_log(struct rev_info *opt)
 
 	strbuf_release(&msgbuf);
 	free(ctx.notes_message);
+	free(ctx.merge_graph);
 
 	if (cmit_fmt_is_mail(ctx.fmt) && opt->idiff_oid1) {
 		struct diff_queue_struct dq;

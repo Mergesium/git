@@ -15,11 +15,18 @@
 #include "replace-object.h"
 #include "progress.h"
 #include "bloom.h"
+#include "merge-count.h"
 #include "commit-slab.h"
 #include "shallow.h"
 #include "json-writer.h"
 #include "trace2.h"
 #include "chunk-format.h"
+
+// #define TODO(fn) BUG("Implement commit-graph function: %s", #fn)
+/* FIXME: performance gain avail if not need to attempt loading commit graph
+ * on every load_commit_graph_info()
+ */
+#define ALLOW_LOAD_COMMIT_GRAPH_INFO_BEFORE_EXPLICIT_COMMIT_GRAPH_LOADING 1
 
 void git_test_write_commit_graph_or_die(void)
 {
@@ -44,6 +51,8 @@ void git_test_write_commit_graph_or_die(void)
 #define GRAPH_CHUNKID_EXTRAEDGES 0x45444745 /* "EDGE" */
 #define GRAPH_CHUNKID_BLOOMINDEXES 0x42494458 /* "BIDX" */
 #define GRAPH_CHUNKID_BLOOMDATA 0x42444154 /* "BDAT" */
+#define GRAPH_CHUNKID_MCINDEXES 0x4D434944 /* "MCID" */
+#define GRAPH_CHUNKID_MCDATA 0x4D434441 /* "MCDA" */
 #define GRAPH_CHUNKID_BASE 0x42415345 /* "BASE" */
 
 #define GRAPH_DATA_WIDTH (the_hash_algo->rawsz + 16)
@@ -82,7 +91,7 @@ static void set_commit_pos(struct repository *r, const struct object_id *oid)
 	struct commit *commit = lookup_commit(r, oid);
 
 	if (!commit)
-		return; /* should never happen, but be lenient */
+		return; /* should never happen, but be lenient: FIXME: No, do better on OOM while writing commit graph */
 
 	*commit_pos_at(&commit_pos, commit) = max_pos++;
 }
@@ -335,6 +344,16 @@ static int graph_read_bloom_data(const unsigned char *chunk_start,
 	return 0;
 }
 
+static int graph_read_mc_data(const unsigned char *chunk_start,
+				  size_t chunk_size, void *data)
+{
+//	assert(chunk_size);
+	struct commit_graph *g = data;
+	g->chunk_mc_data = chunk_start;
+
+	return 0;
+}
+
 struct commit_graph *parse_commit_graph(struct repository *r,
 					void *graph_map, size_t graph_size)
 {
@@ -428,6 +447,13 @@ struct commit_graph *parse_commit_graph(struct repository *r,
 		graph->chunk_bloom_indexes = NULL;
 		graph->chunk_bloom_data = NULL;
 		FREE_AND_NULL(graph->bloom_filter_settings);
+	}
+
+	if (r->settings.commit_graph_read_merge_counts) {
+		pair_chunk(cf, GRAPH_CHUNKID_MCINDEXES,
+			   &graph->chunk_mc_indexes);
+		read_chunk(cf, GRAPH_CHUNKID_MCDATA,
+			   graph_read_mc_data, graph);
 	}
 
 	oidread(&graph->oid, graph->data + graph->data_len - graph->hash_len);
@@ -764,10 +790,9 @@ static void load_oid_from_graph(struct commit_graph *g,
 	oidread(oid, g->chunk_oid_lookup + g->hash_len * lex_index);
 }
 
-static struct commit_list **insert_parent_or_die(struct repository *r,
+static struct commit *find_commit_or_die(struct repository *r,
 						 struct commit_graph *g,
-						 uint32_t pos,
-						 struct commit_list **pptr)
+						 uint32_t pos)
 {
 	struct commit *c;
 	struct object_id oid;
@@ -780,8 +805,20 @@ static struct commit_list **insert_parent_or_die(struct repository *r,
 	if (!c)
 		die(_("could not find commit %s"), oid_to_hex(&oid));
 	commit_graph_data_at(&r->commit_graph_data_slab, c)->graph_pos = pos;
+	return c;
+}
+
+static struct commit_list **insert_parent_or_die(struct repository *r,
+						 struct commit_graph *g,
+						 uint32_t pos,
+						 struct commit_list **pptr)
+{
+	struct commit *c;
+	c = find_commit_or_die(r, g, pos);
 	return &commit_list_insert(c, pptr)->next;
 }
+
+#define MERGED_UNRELATED_INITIAL_MERGE 0xffffffff
 
 static void fill_commit_graph_info(struct repository *r,
 	struct commit *item, struct commit_graph *g, uint32_t pos)
@@ -900,7 +937,7 @@ static int find_commit_pos_in_graph(struct repository *r,
 	struct commit *item, struct commit_graph *g, uint32_t *pos)
 {
 	uint32_t graph_pos = commit_graph_position(r, item);
-	if (graph_pos != COMMIT_NOT_FROM_GRAPH) {
+	if (graph_pos < COMMIT_FRESHLY_ADDED) {
 		*pos = graph_pos;
 		return 1;
 	} else {
@@ -957,16 +994,24 @@ int parse_commit_in_graph(struct repository *r, struct commit *item)
 		    GIT_TEST_COMMIT_GRAPH_DIE_ON_PARSE);
 	checked_env = 1;
 
+#if ALLOW_LOAD_COMMIT_GRAPH_INFO_BEFORE_EXPLICIT_COMMIT_GRAPH_LOADING
 	if (!prepare_commit_graph(r))
 		return 0;
+#else
+		assert(r->commit_graph_disabled || r->objects->commit_graph_attempted);
+#endif
 	return parse_commit_in_graph_one(r, r->objects->commit_graph, item);
 }
 
 void load_commit_graph_info(struct repository *r, struct commit *item)
 {
 	uint32_t pos;
+#if ALLOW_LOAD_COMMIT_GRAPH_INFO_BEFORE_EXPLICIT_COMMIT_GRAPH_LOADING
 	if (!prepare_commit_graph(r))
 		return;
+#else
+		assert(r->commit_graph_disabled || r->objects->commit_graph_attempted);
+#endif
 	if (find_commit_pos_in_graph(r, item, r->objects->commit_graph, &pos))
 		fill_commit_graph_info(r, item, r->objects->commit_graph, pos);
 }
@@ -997,7 +1042,7 @@ static struct tree *get_commit_tree_in_graph_one(struct repository *r,
 {
 	if (c->maybe_tree)
 		return c->maybe_tree;
-	if (commit_graph_position(r, c) == COMMIT_NOT_FROM_GRAPH)
+	if (commit_graph_position(r, c) >= COMMIT_FRESHLY_ADDED)
 		BUG("get_commit_tree_in_graph_one called from non-commit-graph commit");
 
 	return load_tree_for_commit(r, g, (struct commit *)c);
@@ -1021,6 +1066,7 @@ struct write_commit_graph_context {
 	struct oid_array oids;
 	struct packed_commit_list commits;
 	int num_extra_edges;
+	int num_merged_edges;
 	int num_generation_data_overflows;
 	unsigned long approx_nr_objects;
 	struct progress *progress;
@@ -1047,12 +1093,15 @@ struct write_commit_graph_context {
 	struct topo_level_slab *topo_levels;
 	const struct commit_graph_opts *opts;
 	size_t total_bloom_filter_data_size;
+	size_t total_mc_data_size;
 	const struct bloom_filter_settings *bloom_settings;
 
 	int count_bloom_filter_computed;
 	int count_bloom_filter_not_computed;
 	int count_bloom_filter_trunc_empty;
 	int count_bloom_filter_trunc_large;
+
+	int count_merge_counters_computed;
 };
 
 static int write_graph_chunk_fanout(struct hashfile *f,
@@ -1102,6 +1151,29 @@ static const struct object_id *commit_to_oid(size_t index, const void *table)
 	return &commits[index]->object.oid;
 }
 
+static int commit_edge_value(
+	struct write_commit_graph_context *ctx,
+	struct commit *c)
+{
+	int edge_value;
+	edge_value = oid_pos(&c->object.oid,
+					ctx->commits.list,
+					ctx->commits.nr,
+					commit_to_oid);
+
+	if (edge_value >= 0)
+		edge_value += ctx->new_num_commits_in_base;
+	else if (ctx->new_base_graph) {
+		uint32_t pos;
+		if (find_commit_pos_in_graph(ctx->r, c,
+							ctx->new_base_graph,
+							&pos))
+			edge_value = pos;
+	}
+
+	return edge_value;
+}
+
 static int write_graph_chunk_data(struct hashfile *f,
 				  void *data)
 {
@@ -1128,20 +1200,7 @@ static int write_graph_chunk_data(struct hashfile *f,
 		if (!parent)
 			edge_value = GRAPH_PARENT_NONE;
 		else {
-			edge_value = oid_pos(&parent->item->object.oid,
-					     ctx->commits.list,
-					     ctx->commits.nr,
-					     commit_to_oid);
-
-			if (edge_value >= 0)
-				edge_value += ctx->new_num_commits_in_base;
-			else if (ctx->new_base_graph) {
-				uint32_t pos;
-				if (find_commit_pos_in_graph(ctx->r, parent->item,
-							     ctx->new_base_graph,
-							     &pos))
-					edge_value = pos;
-			}
+			edge_value = commit_edge_value(ctx, parent->item);
 
 			if (edge_value < 0)
 				BUG("missing parent %s for commit %s",
@@ -1159,20 +1218,7 @@ static int write_graph_chunk_data(struct hashfile *f,
 		else if (parent->next)
 			edge_value = GRAPH_EXTRA_EDGES_NEEDED | num_extra_edges;
 		else {
-			edge_value = oid_pos(&parent->item->object.oid,
-					     ctx->commits.list,
-					     ctx->commits.nr,
-					     commit_to_oid);
-
-			if (edge_value >= 0)
-				edge_value += ctx->new_num_commits_in_base;
-			else if (ctx->new_base_graph) {
-				uint32_t pos;
-				if (find_commit_pos_in_graph(ctx->r, parent->item,
-							     ctx->new_base_graph,
-							     &pos))
-					edge_value = pos;
-			}
+			edge_value = commit_edge_value(ctx, parent->item);
 
 			if (edge_value < 0)
 				BUG("missing parent %s for commit %s",
@@ -1323,6 +1369,26 @@ static int write_graph_chunk_bloom_indexes(struct hashfile *f,
 	return 0;
 }
 
+static int write_graph_chunk_mc_indexes(struct hashfile *f,
+					   void *data)
+{
+	struct write_commit_graph_context *ctx = data;
+	struct commit **list = ctx->commits.list;
+	struct commit **last = ctx->commits.list + ctx->commits.nr;
+	uint32_t cur_pos = 0;
+
+	while (list < last) {
+		if ((*list)->parents) {
+			cur_pos += commit_list_count((*list)->parents->next);
+		}
+		display_progress(ctx->progress, ++ctx->progress_cnt);
+		hashwrite_be32(f, cur_pos);
+		list++;
+	}
+
+	return 0;
+}
+
 static void trace2_bloom_filter_settings(struct write_commit_graph_context *ctx)
 {
 	struct json_writer jw = JSON_WRITER_INIT;
@@ -1359,6 +1425,42 @@ static int write_graph_chunk_bloom_data(struct hashfile *f,
 		display_progress(ctx->progress, ++ctx->progress_cnt);
 		if (len)
 			hashwrite(f, filter->data, len * sizeof(unsigned char));
+		list++;
+	}
+
+	return 0;
+}
+
+
+static int write_graph_chunk_mc_data(struct hashfile *f,
+					void *data)
+{
+	struct write_commit_graph_context *ctx = data;
+	struct commit **list = ctx->commits.list;
+	struct commit **last = ctx->commits.list + ctx->commits.nr;
+
+	/* Re-setup commit graph so compute_merge_count can use it. */
+	ctx->r->objects->commit_graph_attempted = 0;
+
+	while (list < last) {
+		if ((*list)->parents) {
+			unsigned num;
+			/* FIXME:
+			 * use a static array for counts to avoid allocation per merge
+			 */
+			struct merge_count *counts = compute_merge_count(ctx->r, *list, &num);
+			if (num) {
+				/* FIXME: write with hashwrite_be32 */
+				for (unsigned i = 0; i < num; ++i) {
+					hashwrite_be32(f, counts[i].prev_merge ?
+						commit_edge_value(ctx, counts[i].prev_merge) :
+						MERGED_UNRELATED_INITIAL_MERGE);
+					hashwrite_be32(f, counts[i].gen);
+				}
+				free(counts);
+			}
+		}
+		display_progress(ctx->progress, ++ctx->progress_cnt);
 		list++;
 	}
 
@@ -1438,7 +1540,7 @@ static void close_reachable(struct write_commit_graph_context *ctx)
 			continue;
 		if (ctx->split) {
 			if ((!repo_parse_commit(ctx->r, commit) &&
-			     commit_graph_position(ctx->r, commit) == COMMIT_NOT_FROM_GRAPH) ||
+			     commit_graph_position(ctx->r, commit) >= COMMIT_FRESHLY_ADDED) ||
 			    flags == COMMIT_GRAPH_SPLIT_REPLACE)
 				add_missing_parents(ctx, commit);
 		} else if (!repo_parse_commit_no_graph(ctx->r, commit))
@@ -1568,7 +1670,10 @@ static void compute_generation_numbers(struct write_commit_graph_context *ctx)
 
 				if (current->date && current->date > max_corrected_commit_date)
 					max_corrected_commit_date = current->date - 1;
-				commit_graph_data_at(&ctx->r->commit_graph_data_slab, current)->generation = max_corrected_commit_date + 1;
+				struct commit_graph_data *cgd = commit_graph_data_at(&ctx->r->commit_graph_data_slab, current);
+				cgd->generation = max_corrected_commit_date + 1;
+				assert(cgd->graph_pos == COMMIT_NOT_FROM_GRAPH);
+				cgd->graph_pos = COMMIT_FRESHLY_ADDED;
 			}
 		}
 	}
@@ -1644,6 +1749,53 @@ static void compute_bloom_filters(struct write_commit_graph_context *ctx)
 
 	if (trace2_is_enabled())
 		trace2_bloom_filter_write_statistics(ctx);
+
+	free(sorted_commits);
+	stop_progress(&progress);
+}
+
+static void trace2_merge_count_write_statistics(struct write_commit_graph_context *ctx)
+{
+	trace2_data_intmax("commit-graph", ctx->r, "merge-counts",
+			   ctx->count_merge_counters_computed);
+}
+
+static void compute_merge_counts(struct write_commit_graph_context *ctx)
+{
+	int i;
+	struct progress *progress = NULL;
+	struct commit **sorted_commits;
+
+//	init_merge_count_slab(&ctx->r->merge_count_slab);
+
+	if (ctx->report_progress)
+		progress = start_delayed_progress(
+			_("Computing Merge Counts"),
+			ctx->commits.nr);
+
+	ALLOC_ARRAY(sorted_commits, ctx->commits.nr);
+	COPY_ARRAY(sorted_commits, ctx->commits.list, ctx->commits.nr);
+
+	if (ctx->order_by_pack)
+		QSORT(sorted_commits, ctx->commits.nr, commit_pos_cmp);
+	else
+		QSORT_R(sorted_commits, ctx->commits.nr, commit_gen_cmp,
+			&ctx->r->commit_graph_data_slab);
+
+	for (i = 0; i < ctx->commits.nr; i++) {
+		//int computed = 0;
+
+		struct commit *c = sorted_commits[i];
+		unsigned num_merged_edges = c->parents ? commit_list_count(c->parents->next) : 0;
+		if (num_merged_edges) {
+			ctx->count_merge_counters_computed++;
+			ctx->total_mc_data_size += num_merged_edges * SIZEOF_MERGE_COUNT_ONDISK;
+		}
+		display_progress(progress, i + 1);
+	}
+
+	if (trace2_is_enabled())
+		trace2_merge_count_write_statistics(ctx);
 
 	free(sorted_commits);
 	stop_progress(&progress);
@@ -1794,7 +1946,7 @@ static void copy_oids_to_commits(struct write_commit_graph_context *ctx)
 		ctx->commits.list[ctx->commits.nr] = lookup_commit(ctx->r, &ctx->oids.oid[i]);
 
 		if (ctx->split && flags != COMMIT_GRAPH_SPLIT_REPLACE &&
-		    commit_graph_position(ctx->r, ctx->commits.list[ctx->commits.nr]) != COMMIT_NOT_FROM_GRAPH)
+		    commit_graph_position(ctx->r, ctx->commits.list[ctx->commits.nr]) < COMMIT_FRESHLY_ADDED)
 			continue;
 
 		if (ctx->split && flags == COMMIT_GRAPH_SPLIT_REPLACE)
@@ -1803,6 +1955,8 @@ static void copy_oids_to_commits(struct write_commit_graph_context *ctx)
 			repo_parse_commit_no_graph(ctx->r, ctx->commits.list[ctx->commits.nr]);
 
 		num_parents = commit_list_count(ctx->commits.list[ctx->commits.nr]->parents);
+		if (num_parents > 1)
+			ctx->num_merged_edges += num_parents - 1;
 		if (num_parents > 2)
 			ctx->num_extra_edges += num_parents - 1;
 
@@ -1923,6 +2077,15 @@ static int write_commit_graph_file(struct write_commit_graph_context *ctx)
 			  sizeof(uint32_t) * 3
 				+ ctx->total_bloom_filter_data_size,
 			  write_graph_chunk_bloom_data);
+	}
+	if (ctx->num_merged_edges) {
+		add_chunk(cf, GRAPH_CHUNKID_MCINDEXES,
+			  sizeof(uint32_t) * ctx->commits.nr,
+			  write_graph_chunk_mc_indexes);
+		add_chunk(cf, GRAPH_CHUNKID_MCDATA,
+			  MCDATA_CHUNK_HEADER_SIZE +
+				+ ctx->total_mc_data_size,
+			  write_graph_chunk_mc_data);
 	}
 	if (ctx->num_commit_graphs_after > 1)
 		add_chunk(cf, GRAPH_CHUNKID_BASE,
@@ -2428,6 +2591,11 @@ int write_commit_graph(struct object_directory *odb,
 
 	if (ctx->changed_paths)
 		compute_bloom_filters(ctx);
+
+	if (ctx->num_merged_edges && !(flags & COMMIT_GRAPH_NO_WRITE_MERGE_COUNTS))
+		compute_merge_counts(ctx);
+	else
+		ctx->num_merged_edges = 0;
 
 	res = write_commit_graph_file(ctx);
 

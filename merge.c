@@ -2,17 +2,25 @@
 #include "diff.h"
 #include "diffcore.h"
 #include "lockfile.h"
+#include "alloc.h"
 #include "commit.h"
-#include "commit-reach.h"
+#include "commit-slab.h"
 #include "config.h"
+#include "graph.h"
+#include "object.h"
 #include "merge.h"
 #include "run-command.h"
 #include "resolve-undo.h"
-#include "tree-walk.h"
+#include "revision.h"
 #include "unpack-trees.h"
 #include "dir.h"
 #include "xdiff-interface.h"
+#include "commit-reach.h"
+#include "log-tree.h"
 #include "refs.h"
+
+implement_shared_commit_slab(topic, unsigned int);
+implement_shared_commit_slab(pivot, struct pivot_info);
 
 static const char *merge_argument(struct commit *commit)
 {
@@ -376,4 +384,374 @@ int parse_merge_common_opt(struct merge_xopts_common *opt, const char *s)
 	else
 		return 0;
 	return 1;
+}
+
+
+static void merge_get_graph(struct repository *r,
+	struct describe *describe_slab,
+	struct strbuf *sb,
+	struct commit_list *heads,
+	unsigned int simplify_by_flags)
+{
+	struct rev_info rev;
+	struct pretty_print_context pp = {
+		.color = GIT_COLOR_AUTO,
+		.fmt = CMIT_FMT_USERFORMAT,
+		.abbrev = DEFAULT_ABBREV,
+		.rev = &rev,
+		.tcid_slab = describe_slab,
+	};
+
+	struct commit *m1, *temphead;
+
+	repo_init_revisions(r, &rev, NULL);
+	rev.graph = graph_init(&rev);
+	rev.commit_format = CMIT_FMT_ONELINE;
+
+	if (heads->next) {
+		temphead = m1 = alloc_commit_node(r);
+		m1->object.parsed = 1;
+		m1->object.flags = simplify_by_flags;
+
+		struct commit_list **next = &m1->parents;
+		for(struct commit_list *i = heads; i; i = i->next)
+			next = commit_list_append(i->item, next);
+	} else {
+		m1 = heads->item;
+		temphead = NULL;
+	}
+	m1->object.flags = simplify_by_flags;
+
+
+	add_decoration(&rev.treesame, &m1->object, "thismerge");
+	trace2_region_enter("merge", "graph", NULL);
+
+	assert(!rev.commits);
+	assert(rev.graph);
+	add_object_array(&m1->object, "This-MERGE", &rev.pending);
+
+#if 1
+	/* SIMPLIFY by decoration */
+		rev.simplify_by_flags = simplify_by_flags,
+		rev.simplify_by_decoration = 0;
+		/* FIXME: SEGV related to treesame if simplify_merges=1:
+==22633== Invalid read of size 1
+==22633==    at 0x67C985: leave_one_treesame_to_parent (revision.c:3066)
+==22633==    by 0x67CD00: simplify_one (revision.c:3232)
+==22633==    by 0x67CE87: simplify_merges (revision.c:3286)
+==22633==    by 0x67E396: prepare_revision_walk (revision.c:3655)
+==22633==    by 0x5EAE1C: merge_get_graph (merge.c:336)
+==22633==    by 0x5DC4A7: merge_graph (merge-guided.c:1308)
+==22633==    by 0x5DC727: merge_guided_internal (merge-guided.c:1363)
+==22633==    by 0x5DD31F: merge_guided (merge-guided.c:1584)
+==22633==    by 0x489B2C: try_merge_strategy (merge.c:742)
+==22633==    by 0x48C10E: cmd_merge (merge.c:1546)
+==22633==    by 0x4065EB: run_builtin (git.c:465)
+==22633==    by 0x406A1F: handle_builtin (git.c:719)
+==22633==  Address 0x4 is not stack'd, malloc'd or (recently) free'd
+		 */
+		rev.simplify_merges = 0;
+		rev.topo_order = 1;
+		rev.rewrite_parents = 1;
+		rev.simplify_history = 0;
+		rev.limited = 1;
+		rev.prune = 1;
+		// rev.sort_order = REV_SORT_BY_AUTHOR_DATE;
+		// rev.sort_order = REV_SORT_IN_GRAPH_ORDER;
+
+		/* Fix */
+//		rev.sources = NULL;
+//		rev.sort_order = REV_SORT_IN_GRAPH_ORDER;
+//		rev.show_root_diff = 1;
+//		rev.verbose_header = 1;
+//		rev.always_show_header = 1;
+//		rev.pretty_given = 1;
+//		rev.abbrev_commit = 1;
+//		rev.use_terminator = 1;
+//		rev.encode_email_headers = 1;
+#endif
+
+	trace2_region_enter("merge", "prepare-walk", NULL);
+	int rc = prepare_revision_walk(&rev);
+	trace2_region_leave("merge", "prepare-walk", NULL);
+	assert(rc != -1);
+
+	struct commit *c;
+	trace2_region_enter("merge", "create-graph", NULL);
+
+	while ((c = get_revision(&rev)) != NULL) {
+//		const char *z = "";
+//		if (c->parents && c->parents->next) {
+//			if (!(c->parents->next->item->object.flags & simplify_by_flags)) {
+//				z = "z";
+//				rewrite_parents(&rev, c, skip);
+//			}
+//		}
+//		strbuf_addf(sb, "--------%s\n", z);
+//		if (simplify_by_flags) {
+//			if (!(c->object.flags & simplify_by_flags)) {
+//				continue;
+//			}
+//		}
+		while (!graph_is_commit_finished(rev.graph)) {
+
+			strbuf_addcstr(sb, "    ");
+			if (graph_next_line(rev.graph, sb)) {
+				if (c == temphead) {
+					strbuf_addstr(sb, _("<< This merge in progress >>"));
+				} else {
+					repo_format_commit_message(r, c,
+							_("%C(auto,yellow)%it%C(auto) (%aN) %s%d"), sb, &pp);
+				}
+			}
+			strbuf_addch(sb, '\n');
+		}
+	}
+
+	trace2_region_leave("merge", "create-graph", NULL);
+	trace2_region_enter("merge", "cleanup/free", NULL);
+	free(rev.treesame.entries);
+	diff_free(&rev.diffopt);
+	graph_clear(rev.graph);
+	free_revisions(&rev);
+	trace2_region_leave("merge", "cleanup/free", NULL);
+	trace2_region_leave("merge", "graph", NULL);
+}
+
+static inline void select_for_graph(
+	struct repository *r,
+	enum decoration_type type,
+	const char *label,
+	struct commit *commit)
+{
+	repo_add_name_decoration(r, type, label, &(commit->object));
+	commit->object.flags |= SIGNIFICANT;
+}
+
+#if 0
+void merge_insight_record_needed_object(
+		struct repository *r,
+		struct merge_insight *insight,
+		struct oid *oid)
+{
+	if (object_is_absent(oid, r))
+		oid_array_append(&insight->trees, oid);
+}
+#endif
+
+void merge_graph(
+	struct repository *r,
+	struct strbuf *sb,
+	struct commit *head,
+	struct commit *branch,
+	struct commit *base,
+	struct commit *common_ancestor,
+	struct merge_insight *insight,
+	struct commit *commit,
+	unsigned int simplify_by_flags)
+{
+	struct describe *topical_cid_slab;
+	struct commit_list *heads = NULL;
+	struct commit_list **next = &heads;
+	if (commit) {
+		next = commit_list_append(commit, next);
+	} else {
+		next = commit_list_append(head, next);
+		next = commit_list_append(branch, next);
+	}
+	if (insight) {
+		struct list_head *e;
+		int i = 1;
+		char label[128];
+		list_for_each_prev(e, &insight->pivots[P_BACKPORT].list) {
+			struct commit_tuple *p = list_entry(e, struct commit_tuple, list);
+			snprintf(label, sizeof(label),
+				p->flags.backport.adapted ?
+					_("Adapted Backport #%i Origin") :
+					_("Trivial Backport #%i Origin"), i);
+			select_for_graph(r, DECORATION_LABEL, label, p->from);
+			snprintf(label, sizeof(label),
+				p->flags.backport.adapted ?
+					_("Adapted Backport #%i Merge") :
+					_("Trivial Backport #%i Merge"), i);
+			select_for_graph(r, DECORATION_REF_REMOTE, label, p->at);
+			i++;
+		}
+		i = 1;
+		list_for_each_prev(e, &insight->pivots[P_DRAFT].list) {
+			struct commit_tuple *p = list_entry(e, struct commit_tuple, list);
+			snprintf(label, sizeof(label), _("Draft #%i Origin"), i);
+			select_for_graph(r, DECORATION_LABEL, label, p->from);
+			snprintf(label, sizeof(label), _("Draft #%i Merge"), i);
+			select_for_graph(r, DECORATION_REF_REMOTE, label, p->at);
+			i++;
+		}
+		i = 1;
+		list_for_each_prev(e, &insight->pivots[P_SUBTOPIC].list) {
+			struct commit_tuple *p = list_entry(e, struct commit_tuple, list);
+			snprintf(label, sizeof(label), _("Subtopic #%d Branch"), i);
+			select_for_graph(r, DECORATION_LABEL, label, p->from);
+			snprintf(label, sizeof(label), _("Subtopic #%d Merge"), i);
+			select_for_graph(r, DECORATION_REF_LOCAL, label, p->at);
+			i++;
+		}
+		i = 0;
+		list_for_each_prev(e, &insight->pivots[P_PREVMERGE].list) {
+			struct commit_tuple *p = list_entry(e, struct commit_tuple, list);
+			if (!i++) {
+				select_for_graph(r, DECORATION_LABEL,
+					_("Initial Merge"), p->at);
+			} else {
+				snprintf(label, sizeof(label), _("Incremental Merge #%d"), i);
+				select_for_graph(r, DECORATION_LABEL, label, p->at);
+			}
+			snprintf(label, sizeof(label), _("Alt Merge Base #%d"), i);
+			select_for_graph(r, DECORATION_LABEL, label, p->from);
+		}
+		i = 1;
+		list_for_each(e, &insight->pivots[P_TOPIC].list) {
+			struct commit_tuple *p = list_entry(e, struct commit_tuple, list);
+			// unsigned int topic_id = *topic_peek(&insight->topic_slab, p->from);
+			unsigned int id = insight->topic.count - p->flags.topic.id;
+			if (insight->topic.info[p->flags.topic.id].updates) {
+				snprintf(label, sizeof(label), _("Topic #%u V%u"), id,
+					insight->topic.info[p->flags.topic.id].updates +
+					!p->flags.topic.update);
+			} else {
+				snprintf(label, sizeof(label), _("Topic #%u"), id);
+			}
+			select_for_graph(r, DECORATION_LABEL, label, p->from);
+
+			if (insight->topic.info[p->flags.topic.id].updates) {
+				snprintf(label, sizeof(label),
+					p->flags.topic.update ? (
+							insight->topic.info[p->flags.topic.id].updates != 1 ?
+								_("Incremental Topic #%u V%u Merge") :
+								_("Initial Topic #%u V%u Merge")) :
+						_("Final Topic #%u V%u Merge"), id,
+							insight->topic.info[p->flags.topic.id].updates - p->flags.topic.updateid +
+							!p->flags.topic.update);
+							//insight->topic.info[p->flags.topic.id].updates +
+							//!p->flags.topic.update);
+				/* Fixme: don't write, only read this field */
+				// insight->topic.info[p->flags.topic.id].updates -= p->flags.topic.update;
+			} else {
+				assert(!p->flags.topic.update);
+				/*
+				 * A topic which is subsequenty updated is tagged with V#,
+				 * but one which is only merged once omits the V1
+				 */
+				snprintf(label, sizeof(label),
+					p->flags.topic.update ? _("Add Topic #%u V1") :
+						_("Add Topic #%u"), id);
+			}
+			select_for_graph(r, DECORATION_LABEL, label, p->at);
+			i++;
+		}
+		topical_cid_slab = &insight->describe;
+	} else
+		topical_cid_slab = NULL;
+	select_for_graph(r, DECORATION_LABEL, _("Merge Head"), head);
+	select_for_graph(r, DECORATION_LABEL, _("Branch"), branch);
+	if (common_ancestor)
+		select_for_graph(r, DECORATION_LABEL, _("Common Ancestor"), common_ancestor);
+	/* FIXME: Add label for the "Last Merge" which corresponds to the Merge Base */
+	if (base)
+		select_for_graph(r, DECORATION_LABEL, _("Merge Base"), base);
+	if (commit)
+		select_for_graph(r, DECORATION_LABEL, _("This Commit"), commit);
+
+	/* Ouput a simplified map of the merge.
+		* If at verbosity = MERGE_GRAPH_AT_VERB, show only the significant
+		* commits above.
+		* Above this verbosity, show all participating commits
+		*/
+	merge_get_graph(r, topical_cid_slab, sb, heads, simplify_by_flags | SIGNIFICANT);
+
+	free_commit_list(heads);
+}
+
+
+inline static const char *first_tag(const struct commit *commit)
+{
+	const struct name_decoration *d;
+	/*
+	 * FIXME: If doing git log --format=%(describe:tags), this will do an unnecessary
+	 * indirect lookup.
+	 * if revs->repo == the_repository, do lookup_decoration instead, to avoid one
+	 * lookup_object(the_repository)
+	 */
+	for (d = repo_lookup_name_decoration(the_repository, &commit->object);
+		d && d->type != DECORATION_REF_TAG;
+		d = d->next);
+	return d ? d->name : NULL;
+}
+static int merge_graph_display_config(const char *k, const char *v, void *cb)
+{
+	enum merge_graph_format *format = cb;
+
+	if (format && !strcmp(k, "merge.displaygraph")) {
+		if (!v)
+			return config_error_nonbool(k);
+		*format = parse_merge_graph_format(v);
+	}
+
+	return 0;
+}
+
+void init_display_merge_graph(struct display_merge_graph_opt *opt,
+	enum merge_graph_format default_format)
+{
+	struct display_merge_graph_opt def = {
+			.format = default_format,
+	};
+	*opt = def;
+// fprintf(stderr, "%s %i\n", __FUNCTION__, default_format);
+}
+
+void enable_display_merge_graph(struct display_merge_graph_opt *opt,
+	int *show_merge_graph, enum merge_graph_format format)
+{
+	opt->format = format;
+	*show_merge_graph = !!format;
+}
+
+void disable_display_merge_graph(struct display_merge_graph_opt *opt,
+	int *show_merge_graph)
+{
+	opt->format = MERGE_GRAPH_OFF;
+	*show_merge_graph = 0;
+}
+
+void load_display_merge_graph(struct display_merge_graph_opt *opt)
+{
+	git_config(merge_graph_display_config, &opt->format);
+// fprintf(stderr, "%s %i\n", __FUNCTION__, opt->format);
+}
+
+enum merge_graph_format parse_merge_graph_format(const char *value)
+{
+	switch (git_parse_maybe_bool(value)) {
+	case 1:
+		return MERGE_GRAPH_SUMMARY;
+	case 0:
+		return MERGE_GRAPH_OFF;
+	default:
+		break;
+	}
+	if (!strcmp(value, "purpose"))
+		return MERGE_GRAPH_PURPOSE;
+	else if (!strcmp(value, "effect"))
+		return MERGE_GRAPH_EFFECT;
+	else if (!strcmp(value, "diagnosis"))
+		return MERGE_GRAPH_DIAGNOSIS;
+	else if (!strcmp(value, "summary"))
+		return MERGE_GRAPH_SUMMARY;
+	else if (!strcmp(value, "full"))
+		return MERGE_GRAPH_FULL;
+	/*
+	 * Please update _git_log() in git-completion.bash when you
+	 * add new merge graph formats.
+	 */
+	return -1;
 }

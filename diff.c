@@ -82,6 +82,9 @@ static char diff_colors[][COLOR_MAXLEN] = {
 	GIT_COLOR_BOLD,		/* CONTEXT_BOLD */
 	GIT_COLOR_BOLD_RED,	/* OLD_BOLD */
 	GIT_COLOR_BOLD_GREEN,	/* NEW_BOLD */
+	GIT_COLOR_BOLD_BLUE,	/* MERGE */
+	GIT_COLOR_BOLD,			/* COMMIT_TOUCHED */
+	GIT_COLOR_YELLOW,		/* COMMIT_MODIFIED */
 };
 
 static const char *color_diff_slots[] = {
@@ -107,6 +110,9 @@ static const char *color_diff_slots[] = {
 	[DIFF_CONTEXT_BOLD]	      = "contextBold",
 	[DIFF_FILE_OLD_BOLD]	      = "oldBold",
 	[DIFF_FILE_NEW_BOLD]	      = "newBold",
+	[DIFF_MERGE]				  = "merge",
+	[DIFF_COMMIT_TOUCHED]		  = "touchedCommit",
+	[DIFF_COMMIT_MODIFIED]		  = "modifiedCommit",
 };
 
 define_list_config_array_extra(color_diff_slots, {"plain"});
@@ -4485,7 +4491,7 @@ static void run_diff(struct diff_filepair *p, struct diff_options *o)
 	if (!o->flags.allow_external)
 		pgm = NULL;
 
-	if (DIFF_PAIR_UNMERGED(p)) {
+	if (DIFF_PAIR_UNMERGED(p) && o->submodule_format != DIFF_SUBMODULE_LOG) {
 		run_diff_cmd(pgm, name, NULL, attr_path,
 			     NULL, NULL, NULL, o, p);
 		return;
