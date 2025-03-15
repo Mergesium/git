@@ -1173,6 +1173,68 @@ test_skip () {
 	esac
 }
 
+# Use a clone of a real repo as test data.
+# If needed, it clones the repo to t/livedata-$reponame first, so it can be reused, or
+# updates it, ensuring the requested label is available.
+# $GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME will point to the requested label,
+# but the tree will not be checked out; you need to check out what you
+# need.
+# The test repo will not have an origin remote. You cannot push to livedata/,
+# nor use refs/ from the repo. The test should recreate any needed
+# refs; The live repo's refs will change, and the test would break if it
+# relied on them.
+# 
+# The test's clone is checked out with --local --shared, so it is useful
+# for test test that operate on versioned tree, not the backing store.
+# Usage:
+# . ./test-lib.sh
+# live_fetch linux v2.6.12-rc2
+# # check out what is needed:
+# git sparse-checkout set '/Documentation/*' '!/Documentation/*/'
+# git checkout master
+
+have_live() {
+	test -e "$TRASH_DIRECTORY/../livedata-$1"
+}
+
+live_fetch() {
+	local reponame=$1
+	local init_at_label=$2
+	local livedir="$TRASH_DIRECTORY/../livedata-$reponame"
+	local url
+
+	case $reponame in
+		android) url=http://android.googlesource.com/kernel/common/
+		;;
+		linux) url=git://git.kernel.org/pub/scm/linux/kernel/git/next/linux-next.git
+		;;
+		linux-v2.6.20) url=https://github.com/torvalds/linux
+		;;
+		linux-next-history) url=https://kernel.googlesource.com/pub/scm/linux/kernel/git/next/linux-next.git
+		;;
+		git) url=https://github.com/git/git
+		;;
+		*) error "Unknown repo '$reponame' - add the URL to live_fetch()"
+		;;
+	esac
+	if test -d "$livedir" ; then
+		if ! GIT_DIR="$livedir" git rev-parse $init_at_label -- ; then
+			GIT_DIR="$livedir" git fetch $reponame refs/tags/$init_at_label:refs/tags/$init_at_label
+		fi
+	else
+		GIT_DIR="$livedir" git init --template=/dev/null --quiet --bare "$livedir" &&
+		GIT_DIR="$livedir" git remote add $reponame $url &&
+		GIT_DIR="$livedir" git fetch --tags $reponame $init_at_label
+	fi >/dev/null 2>&1 ||
+	error "Failed to fetch $reponame $init_at_label from $url"
+
+	{
+		git clone --quiet --local --shared --config maintenance.auto=false -b $init_at_label -n "$livedir" . &&
+		git remote remove origin &&
+		git branch $GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME $init_at_label
+	} 2>/dev/null || error "Failed to find $init_at_label at $livedir"
+}
+
 # stub; perf-lib overrides it
 test_at_end_hook_ () {
 	:

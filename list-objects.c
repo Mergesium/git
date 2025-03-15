@@ -9,7 +9,6 @@
 #include "list-objects.h"
 #include "list-objects-filter.h"
 #include "list-objects-filter-options.h"
-#include "log-tree.h"
 #include "packfile.h"
 #include "object-store.h"
 #include "trace.h"
@@ -448,7 +447,6 @@ void traverse_commit_list_filtered(
 		.show_data = show_data,
 	};
 
-	load_ref_decorations(NULL, DECORATE_SHORT_REFS);
 	if (revs->filter.choice)
 		ctx.filter = list_objects_filter__init(omitted, &revs->filter);
 

@@ -1,6 +1,7 @@
 [![Build status](https://github.com/Mergesium/git/workflows/CI/badge.svg)](https://github.com/Mergesium/git/actions?query=branch%3Amaster+event%3Apush)
 
-# The Mergesium Git
+The Mergesium Git
+=================
 
 This project is a fork of git, where customizations used at Mergesium
 are maintained. You may or may not find them useful. They are improvements
@@ -8,6 +9,29 @@ I cannot live without.
 
 The usual git documentation mostly applies, and is found in the usual places.
 The description below highlights *only* the Mergesium improvements.
+
+## Merge Graph
+
+When examining a merge commit with `show <commit>`, this feature adds
+a terse graph of the commits involved in the merge. This graph is only
+expanded to the common ancestor or merge base, omitting uninteresting
+commits, and labelling the merge pivots.
+
+The merge graph can answer questions like "What was the purpose of this merge?",
+or "How is this feature evolving?" (see [merge-graph docs](blob/merge-graph/Documentation/merge-graph.txt))
+
+Several graph modes are provided, which ommit or expand various sections,
+which will be useful from different perspectives. A **project maintainer**
+will be most interested in the `--merge-graph=summary` and
+`--merge-graph=diagnosis`, while an **individual developer** or
+**team leader** will be interested in the `--merge-graph=effect` and
+`--merge-graph=purpose` formats.
+
+By default, the commits merged into the head are identified with a topical
+commit ID rather than just a SHA1. The topical ID informs where each commit is
+based and how far from the base it is. See [below](#topical-commit-ids).
+
+Maintained in the [`merge-graph`](./tree/merge-graph) branch.
 
 ## Unmerged stash
 
@@ -47,6 +71,42 @@ object, whether it contains conflicts or not.
 
 Maintained in the [`index-v5`](./tree/index-v5) branch.
 
+## Topical commit IDs
+
+This sub-feature is part of the merge-graph feature.
+
+Wherever abbreviated commit SHA's are displayed, eg, in graphs, a more
+descriptive identifier is shown (eg. `v2.34.0-15-g9c4d58ff2c`). This is
+not different than the usual ID calculated by the upstream `git describe`
+(see [git-describe](blob/main/Documentation/git-describe.adoc)).
+
+What makes the ID "**topical**" is the origin of the tag used in the ID.
+
+The upstream git simply selects the nearest tag and calls it a day.
+
+To make it **topical**, a tag is selected only from the first parent of
+the **HEAD** commit. Where this makes a difference is in branches fetched from
+remotes which happen to contain tags. At Mergesium we consider all those
+remote tags irrelevant for describing a commit, and instead look for a tag
+that we created (ie, first parent of HEAD).
+
+Eg. Suppose a collaborator branches your project from our tag "rel-v4" and
+creates a commit and tags it "colab-tag". When you fetch and consider
+merging his branch, the "colab-tag" tag is completely disregarded. His commit
+is described as `rel-v4-1-g<sha>` and not `colab-tag`
+
+The point is that the descriptions you want to see as a maintainer should
+inform you of how far a remote commit is from your own tree, and what release
+the remote commit is based on. In the example above, the description
+`rel-v4-1-g<sha>` says the remote branch was based on my `rel-v4` release, and it
+directly (at depth `1`) applies patches to it.
+
+Using remote tags to calculate remote commit-ids is the naive approach, but
+makes those commit-ids ironically *not descriptive*. In the example above I used
+a deliberately generic remote tag `colab-tag`, but the problem is even worse
+when remote tags resemble your own (imagine the collaborator used `rel-v5` or `v2`
+as a tag that makes sense to him).
+
 ## Refactored merge plumbing
 
 While not technically a feature, the merge command has been refactored to allow
@@ -66,17 +126,3 @@ Additionally, the "Linked History" and "Merge graph" features introduced above
 can be implemented generically without being tied to any particular strategy.
 
 Maintained in the [`refactor-merge`](./tree/refactor-merge) branch.
-
-## Nitpicks
-
-Various annoyances with upstream git, like "git log --graph" defaulting to
---no-first-parent, when --first-parent would be more logical, or the convention
-in xdiff that a null_oid means "empty file", having strbuf_addstr call strlen even
-when the added string is a literal constant (ie, known length at compile time)
-
-These are tweaks that are not necessarily bug fixes, nor "features", but
-quality-of-life improvements we value at Mergesium.
-
-The other features depend on the nitpicks being implemented.
-
-Maintained in the [`nitpicks`](./tree/nitpicks) branch.

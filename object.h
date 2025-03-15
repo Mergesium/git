@@ -69,7 +69,7 @@ struct object_array {
  * bundle.c:                                        16
  * http-push.c:                          11-----14
  * commit-graph.c:                                15
- * commit-reach.c:                                  16-----19
+ * commit-reach.c:            1 3                   16-------------23
  * sha1-name.c:                                              20
  * list-objects-filter.c:                                      21
  * builtin/fsck.c:           0--3
@@ -78,6 +78,8 @@ struct object_array {
  * reflog.c:                           10--12
  * builtin/show-branch.c:    0-------------------------------------------26
  * builtin/unpack-objects.c:                                 2021
+ * merge.c:                                         16---- ----------24
+ * log-tree.c:                                             19
  */
 #define FLAG_BITS  28
 
@@ -99,11 +101,14 @@ int type_from_string_gently(const char *str, ssize_t, int gentle);
  * Return the current number of buckets in the object hashmap.
  */
 unsigned int get_max_object_index(void);
+unsigned int repo_get_max_object_index(struct repository *r);
+
 
 /*
  * Return the object from the specified bucket in the object hashmap.
  */
 struct object *get_indexed_object(unsigned int);
+struct object *repo_get_indexed_object(struct repository *r, unsigned int);
 
 /*
  * This can be used to see if we have heard of the object before, but
@@ -192,6 +197,12 @@ typedef int (*object_array_each_func_t)(struct object_array_entry *, void *);
  */
 void object_array_filter(struct object_array *array,
 			 object_array_each_func_t want, void *cb_data);
+
+/*
+ * Apply check to each entry in array, returning the 1st non-zero result
+ */
+int object_array_check(struct object_array *array,
+			 object_array_each_func_t check, void *cb_data);
 
 /*
  * Remove from array all but the first entry with a given name.

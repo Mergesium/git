@@ -1,0 +1,6 @@
+[[_format_mergegraph,]]
+format.mergegraph::
+    Default for the `git show --merge-graph` option. (See 'MERGE GRAPH' above)
+    Also accepts "true" which means the graph is shown, and format is its default,
+    or "false" which means the graph is neither calculated, nor shown.
+    Defaults to 'summary'

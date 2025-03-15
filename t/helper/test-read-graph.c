@@ -44,6 +44,10 @@ int cmd__read_graph(int argc, const char **argv)
 		printf(" bloom_indexes");
 	if (graph->chunk_bloom_data)
 		printf(" bloom_data");
+	if (graph->chunk_mc_indexes)
+		printf(" merge_counts_index");
+	if (graph->chunk_mc_data)
+		printf(" merge_counts");
 	printf("\n");
 
 	printf("options:");

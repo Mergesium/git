@@ -1,0 +1,260 @@
+== MERGE GRAPH
+
+For merge commits, a graph describing the merge is output.
+One of five graph formats can be selected, each intended to provide
+different insight about the merge, with significant pivot commits
+labelled appropriately.
+
+All merges are not equal. Depending on the shape of the history before
+the merge being analyzed, it is classified and labelled as one of these
+distinct merge types, listed in order of descending quality, best first:
+
+	* 'Adoption'
+	  -- when the tree being merged is identical to the resulting tree.
+	  This means that the same tree that the proponent tested is being
+	  adopted as is, and additionally tested with the maintainer's
+	  test suite. It is the highest quality of merge, because the same
+	  tree is tested with all available tests.
+
+	  Note that the naturally resulting tree is compared with the branch
+	  tree. Ie, a straight-forward merge would result in this tree. On the
+	  other hand, a merge with conflicts that are resolved in favor of 'theirs'
+	  does not meet this standard. A fast-forward meets the standard, as does
+	  a non-fast-forward merge where the changes made by the proponent are
+	  strictly a superset of the changes already present in the HEAD branch.
+
+	* 'Acceptance'
+	  -- when the post-merge tree is different than the branch's tree,
+	  but it resulted naturally, without conflict resolutions or additional
+	  edits. In this case, the tree that the maintainer tests is different than
+	  the tree the proponent tested. Although the maintainer may see a 'pass',
+	  the proponent may well see a fail if he would test the resulting tree. In
+	  other words, there is a blind spot in this merge, as it is accepted
+	  without knowing if the resulting tree would pass the proponent's tests.
+
+	* 'Acknowledgement'
+	  -- when the resulting tree is the same as the parent tree, and different
+	  from the proponent's tree, but the naturally resulting tree would not be
+	  conflicted. This may be the result of 'merge -s ours Branch'
+	  whereby the maintainer decides to not make any of the proposed changes,
+	  but nonetheless acknowledge their existence. The commit message ought
+	  to explain why the proposed changes are unwanted.
+
+	  If the proponent's changes were a bugfix, but the it was rejected, the
+	  maintainer's test would be blind-sided to the bug's existence; If the
+	  proponent's changes were an unwanted feature, the maintainer's branch
+	  is unchanged. The quality of the maintainer's branch could be said
+	  to decrease, or remain the same, respectively, hence this form of merge
+	  is low quality. Note it is not possible for git to automatically
+	  recognize the distinction between bugfix and unwanted feature, so it
+	  is unable to positively report this kind of merge as either good or
+	  risky.
+
+	* 'Rejection'
+	  -- when the naturally resulting tree would be conflicted, and the
+	  committed tree is the same as the parent commit's, it can be said the
+	  proposed changes were rejected.
+
+	* 'Adaptation'
+	   -- when additional edits are made with a merge, but no textual conflicts
+	   exist, the adaptation is 'clean'.
+
+	* 'Heavy Adaptation'
+	  -- when the merge resolved any conflicts, ie, the naturally resulting tree
+	  is conflicted, it can be said that the proponen't changes are adapted
+	  to the maintainer's tree. In this case, the tree tested by the proponenent
+	  is differennt than that tested by the maintainer, therefore there may be
+	  blindspots. Furthermore, the presence of conflicts suggests that the risk
+	  of an undetected bug is higher than if the merge was an "acceptance".
+
+	* 'Adjoining'
+	  -- when unrelated histories are merged without conflict or additional edits,
+	  the resulting tree was not tested by the proponent.
+
+	* 'Integration'
+	  -- when unrelated histories are merged, with conflict resolution or additional
+	  edits, it can be said that the adjoined content is 'integrated'
+
+	In summary:
+
+[cols="1,1"]
+|===
+|Name |Tree proven by proponent|Changes made|Conflicts|Additional edits|Auto-generated Title
+|Adoption        |yes|yes|no|no|Adopt ...
+|Acceptance      |no|yes|no|no|Accept ...
+|Acknowledgement |no|no|no|no|Acknowledge ...
+|Rejection       |no|no|yes|no|Reject ...
+|Adaptation      |no|yes|no|yes|Adapt ...
+|Heavy Adaptation|no|yes|yes|yes or no|Heavily Adapt ...
+|Adjoin          |no|yes|no|no|Adjoin ...
+|Integration     |no|yes|maybe|maybe|Integrate ...
+|===
+
+The pivots that are highlighted are:
+
+	* 'Merge Head'
+      -- this was the 'HEAD' that was merged into, a.k.a
+	  "the first parent" of the merge commit.
+
+	* 'Branch'
+      -- One or more, these are the branch(es) merged into 'HEAD',
+	  a.k.a "remote heads".
+
+	* 'Common Ancestor'
+      -- this is the most recent commit that was common to both
+	  Merge HEAD and all Branches, ie, the commit where the --first-parent log
+	  of all branches meet.
+
+	* 'Merge Base'
+      -- the commit on the merged branch which was previously merged
+	  into the main/Merged Head. This only exists on long lived branches
+	  which are merged incrementally. The tree at the Merge Base was
+	  used as the base the 3-way content merge
+	  (by default). Short lived topic branches, which are only
+	  merged once, do not have a Merge Base. The Common Ancestor is used
+	  as "base" for 3-way content resolution.
+
+	* 'Incremental Merge'
+      -- previous merge commit from the same Branch
+	  into the same main branch. There is a Merge Base paired with each
+	  Incremental Merge.
+
+	* 'Initial Merge'
+      -- for long lived branches, with more than one merge,
+	  this is the first merge. It is paired with the Common Ancestor.
+	
+	* 'Topic'
+      -- where another merge into Branch exists, and it originates
+	  from the main branch, at or before the Common Ancestor, or from
+	  an unrelated history, this is an additional Topic bundled into
+	  the merged branch. A common use is where the merged topic requires
+	  some other feature.
+
+	* 'Subtopic'
+      -- where the merged branch is itself branched, and then
+	  merged into the merged branch, ie, it originates on the merged branch,
+	  it is a related topic that only makes sense in the context of the
+	  Topic branch being merged. Eg, a "cleanup branch", or a sub-feature
+	  branch.
+
+	* 'Trivial Backport'
+      -- where some commit which is on the main branch and is
+	  a descendent of the Common Acestor is merged directly into the topic branch,
+	  without any other adaptations, it is a Backport. Trivial refers to
+	  it being a direct merge from the main branch.
+
+	* 'Adapted Backport'
+      -- when additional commits are made on top of a commit newer than,
+	  Common Ancestor, then this branch is merged
+	  into the topic branch, this is an Adapted Backport. The adaptation is
+	  the list of commits that don't exist on the main branch, and are
+	  merged into the topic branch. Unlike a Topic, a backport originates
+	  at a commit that exists on the main branch and is strictly a descendant
+	  of the Common Ancestor. If colors are enabled, backports are shown in red,
+	  as they are potentially a cause of regressions when the topic branch
+	  is merged back into the main branch, as the backported feature may have
+	  evolved on the main branch. When the merge happens between independent
+	  projects of common ancestry, backports may be necessary, but in
+	  single-project merges they *_should be avoided_* by rebasing the topic
+	  branch onto the backport origin.
+
+	* 'Draft merge'
+      --where a long-lived branch is merged into the main branch,
+	  and is later rebased, or rolled-back, and subsequently merged into
+	  main, the commits that were merged into main but were abandoned or
+	  re-written are considered "draft" commits, and those previous merges
+	  are labelled Draft merges. Each draft merge is paired with a Draft origin,
+	  which is the first commit that is not on the topic branch, and the
+	  draft merge itself. Draft merges *_should be avoided_* by not rebasing or
+	  rolling back/resetting the topic branch after it was merged elsewhere.
+	  Draft merges are highlighted in red, as they are frequently a cause of
+	  conflicts when the re-written commits are merged into main.
+
+The following merge graph formats are available:
+
+purpose;;
+it lists only the commits that can be described as the thrust of
+the branch author's intent. Additional, supporting work is not shown, Nor is
+work done prior to the previous merge from this branch. Eg, if the branch
+merges another Topic branch as a requisite to the feature being developed,
+that merge is not expanded, but only shown as one merge commit. Similarily,
+Subtopics (cleanup or subfeatures) are also not expanded.
++
+This format is intended to be useful to *individual developers*; it would answer the question:
++
+    * "`What is the collaborator proposing?`" or,
+    * "`What is the point of this merge?`"
+
+effect;;
+it lists the commits that make up the main thrust of the work, but
+also the expansion of the subfeatures and additional supporting topics.
+Thus, all commits that contribute changes to the main tree are listed.
+This format is a detailed Changelog, in graph format.
++
+This format is intended to be useful to *developers*, *team leaders*; it would answer the question:
++
+	* "`What is the full effect of the merge?`" or,
+    * "`What changes does the merge make?`"
+
+diagnosis;;
+show the full shape of the merge and its history.
+This shows the relationships between involved branches, and a full
+history of merges from the merged branch. It also includes the full
+list of backports and drafts.
+It does not include the individual commits which are the purpose
+or main thrust of the proposed merge.
+Since it includes backports and drafts, this is useful to diagnose
+the cause/origin of conflicts or regressions.
++
+This format is intended to be useful to *project maintainers*; It would answer the question:
++
+    * "`What could be the cause of regression at the merge commit?`" or,
+    * "`Why did this merge conflict happen?`"
+
+summary;;
+show the purpose of this merge, and a summary of previous
+integrations from the branch.
+In the case of long-lived feature branch, this format outputs the
+intended current changes as well as a brief history of previously
+accepted/merged releases from the branch, to document context.
+It does not include additional topics integrated into the feature.
+Backport/draft merges are shown but diagnostic info like the
+list of commits on adapted backports/draft branches are not shown.
++
+This format is intended to be useful to *project managers*, *project end users*;
+it would answer the question:
++
+    * "`How is this feature evolving?`"
+
+full;;
+show all collected insight about this merge.
++
+This format is an info dump, and has no intended audience; it would answer the question:
++
+    * "`What are the commits involved in this merge?`"
+
+Compared with the output of "git log --graph A..B", the merge graph differs in
+the following ways:
+
+	1. The graph is simplified by "merge relevance", ie commits which do not
+	   explain anything about the merge itself are simplified away.
+	2. The pretty format is fixed and cannot be changed, at this time It includes
+	   commit author, commit subject, an insight label, and the usual decorations.
+	3. The commit identifier is not the sha1 of commit, but a 'describe' name
+	   similar to the output of 'git describe --tags --first-parent <commit>'
+	   This format provides more information about how each commit relates
+	   historically to the other commits involved in the merge than a
+	   commit hash.
+	4. The main branch is always simplified to only show significant commits,
+	   ie those which played some role in the merge or its history, such as
+	   previous merges, backport origins, draft merges or common ancestor.
+
+Peformance
+----------
+
+    Searching the history for the relevant pivot points requires walking the
+    revision history. Care is taken to parse/load only relevant commits, however
+    complex histories will require more memory and IO to compute. Also, the
+    "summary" and "diagnosis" formats require significantly more IO to search for
+    draft merges. Enabling the commit graph feature will significantly reduce the
+    number of commits to be loaded while generating these graphs.

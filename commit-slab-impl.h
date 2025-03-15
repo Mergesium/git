@@ -51,6 +51,24 @@ scope void deep_clear_ ##slabname(struct slabname *s, void (*free_fn)(elemtype *
 	clear_ ##slabname(s);						\
 }									\
 									\
+scope void walk_ ##slabname(struct repository *r, struct slabname *s, void (*fn)(elemtype *,struct commit *, unsigned int)) \
+{									\
+	unsigned int i;							\
+	struct object *o;				\
+	unsigned int last = repo_get_max_object_index(r); \
+	for (i = 0; i < s->slab_count; i++) {				\
+		unsigned int j;						\
+		if (!s->slab[i])					\
+			continue;					\
+		for (j = 0; j < s->slab_size && (j + i*s->slab_count) < last; j++) {		\
+			o = repo_get_indexed_object(r,j);	\
+			if (o && o->type == OBJ_COMMIT) \
+				fn(&s->slab[i][j * s->stride], (struct commit *)o, j);		\
+		}							\
+	}								\
+	clear_ ##slabname(s);						\
+}									\
+									\
 scope elemtype *slabname## _at_peek(struct slabname *s,			\
 						  const struct commit *c, \
 						  int add_if_missing)   \

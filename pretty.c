@@ -3,6 +3,7 @@
 #include "commit.h"
 #include "utf8.h"
 #include "diff.h"
+#include "refs.h"
 #include "revision.h"
 #include "string-list.h"
 #include "mailmap.h"
@@ -1339,6 +1340,71 @@ static size_t parse_describe_args(const char *start, struct strvec *args)
 	return arg - start;
 }
 
+/* Commit rebased:
+ * If the author and commiter are exactly the same, not rebase (return 0)
+ * if the they are the same, but timestamp changed, rebased (return 1)
+ * if different names, not genuine at all (return 2)
+ */
+static int committer_is_not_author(struct format_commit_context *c)
+{
+	struct ident_split auth, comm;
+
+	if (c->author.len != c->committer.len)
+		return 2;
+
+	/* Same string, avoid dissecting. Most commits should fall here*/
+	if (!memcmp(c->message + c->author.off,
+		c->message + c->committer.off,
+		c->author.len))
+		return 0;
+
+	/* Disagose the difference between committer ad author */
+	if (split_ident_line(&auth, c->message + c->author.off, c->author.len) < 0)
+		return 2;
+	if (split_ident_line(&comm, c->message + c->committer.off, c->committer.len) < 0)
+		return 2;
+
+	int author_len = auth.name_end - auth.name_begin;
+	int committer_len = comm.name_end - comm.name_begin;
+	if (author_len != committer_len)
+		return 2;
+	if (memcmp(auth.name_begin, comm.name_begin, author_len))
+		return 2;
+	int auth_date_len = auth.date_end - auth.date_begin;
+	int comm_date_len = comm.date_end - comm.date_begin;
+	if (auth_date_len != comm_date_len)
+		return 1;
+	return !!memcmp(auth.date_begin, comm.date_begin, auth_date_len);
+}
+
+static void color_commit_hash(struct strbuf *sb,
+			struct format_commit_context *c,
+			int *who_committed)
+{
+	/* If it is a merge commit, make it blue like ls -l directories.
+	 * Otherwise, if author is different than commiter, color it
+	 * CYAN ("new_moved") otherwise, plain.
+	 */
+	struct commit_list *parents = c->commit->parents;
+	int color;
+	if (!c->commit->object.parsed) {
+		color = DIFF_WHITESPACE;
+	} else
+	if ((!parents || !parents->next)) {
+		int altered;
+		if (*who_committed < 0)
+			altered = *who_committed = committer_is_not_author(c);
+		else
+			altered = *who_committed;
+		color = !altered ? DIFF_CONTEXT :
+			(altered == 1) ? DIFF_COMMIT_TOUCHED : DIFF_COMMIT_MODIFIED;
+	} else
+		color = DIFF_MERGE;
+
+	strbuf_addstr(sb, diff_get_color(c->auto_color,
+		color));
+
+}
 static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 				const char *placeholder,
 				void *context)
@@ -1350,6 +1416,7 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 	const char *arg, *eol;
 	size_t res;
 	char **slot;
+	int who_commited = -1;
 
 	/* these are independent of the commit */
 	res = strbuf_expand_literal_cb(sb, placeholder, NULL);
@@ -1404,7 +1471,16 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 		return parse_padding_placeholder(placeholder, c);
 	}
 
-	if (skip_prefix(placeholder, "(describe", &arg)) {
+	if (skip_prefix(placeholder, "(describe:tags)", &arg) &&
+		c->pretty_ctx->rev && c->pretty_ctx->rev->describe) {
+		describe_get_internal(sb,
+				c->pretty_ctx->rev,
+				c->pretty_ctx->rev->describe,
+				commit,
+				c->pretty_ctx->abbrev);
+		return arg - placeholder;
+	} else if (skip_prefix(placeholder, "(describe", &arg)) {
+
 		struct child_process cmd = CHILD_PROCESS_INIT;
 		struct strbuf out = STRBUF_INIT;
 		struct strbuf err = STRBUF_INIT;
@@ -1444,17 +1520,30 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 		parse_object(c->repository, &commit->object.oid);
 
 	switch (placeholder[0]) {
-	case 'H':		/* commit hash */
-		strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_COMMIT));
-		strbuf_addstr(sb, oid_to_hex(&commit->object.oid));
-		strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
-		return 1;
-	case 'h':		/* abbreviated commit hash */
-		strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_COMMIT));
-		strbuf_add_unique_abbrev(sb, &commit->object.oid,
-					 c->pretty_ctx->abbrev);
-		strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
-		return 1;
+	case 'H':		/* uncolored commit hash. Color handled below,
+					 * depends on parsed msg */
+		if (!c->auto_color) {
+			strbuf_addstr(sb, oid_to_hex(&commit->object.oid));
+			return 1;
+		}
+		break;
+	case 'h':		/* uncolored abbreviated commit hash. Color handled below,
+					 * depends on parsed msg  */
+		if (!c->auto_color) {
+			strbuf_add_unique_abbrev(sb, &commit->object.oid,
+						c->pretty_ctx->abbrev);
+			return 1;
+		}
+		break;
+	case 'i':		/* commit identifiers */
+		if (!c->auto_color) {
+			switch(placeholder[1]) {
+				case 't':	/* topical commit identifier */
+					strbuf_addstr(sb, describe_commit(c->pretty_ctx->rev, c->pretty_ctx->tcid_slab, commit, c->pretty_ctx->abbrev));
+					return 2;
+			}
+		}
+		break;
 	case 'T':		/* tree hash */
 		strbuf_addstr(sb, oid_to_hex(get_commit_tree_oid(commit)));
 		return 1;
@@ -1525,6 +1614,12 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 	case 'N':
 		if (c->pretty_ctx->notes_message) {
 			strbuf_addstr(sb, c->pretty_ctx->notes_message);
+			return 1;
+		}
+		return 0;
+	case 'M':
+		if (c->pretty_ctx->merge_graph) {
+			strbuf_addstr(sb, c->pretty_ctx->merge_graph);
 			return 1;
 		}
 		return 0;
@@ -1602,6 +1697,10 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 	}
 
 	/* For the rest we have to parse the commit header. */
+	if (!c->commit->object.parsed) {
+		/* If the commit has not been parsed it's because it doesn't exist */
+		msg = c->message = NULL;
+	} else
 	if (!c->commit_header_parsed) {
 		msg = c->message =
 			repo_logmsg_reencode(c->repository, commit,
@@ -1610,11 +1709,54 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 	}
 
 	switch (placeholder[0]) {
+	case 'H':		/* colored commit hash */
+		color_commit_hash(sb, c, &who_commited);
+		strbuf_addstr(sb, oid_to_hex(&commit->object.oid));
+		strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
+		return 1;
+	case 'h':		/* colored abbreviated commit hash */
+		color_commit_hash(sb, c, &who_commited);
+		strbuf_add_unique_abbrev(sb, &commit->object.oid,
+					c->pretty_ctx->abbrev);
+		strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
+		return 1;
+	case 'i':		/* commit identifiers */
+		switch(placeholder[1]) {
+		case 't':	/* colored topical commit identifier */
+			color_commit_hash(sb, c, &who_commited);
+			strbuf_addstr(sb, describe_commit(c->pretty_ctx->rev, c->pretty_ctx->tcid_slab, commit, c->pretty_ctx->abbrev));
+			strbuf_addstr(sb, diff_get_color(c->auto_color, DIFF_RESET));
+			return 2;
+		}
+		return 0; /* unknown %i? */
+	case 'A':   /* Attribution; if committer is different than committer, show both */
+		if (!msg) {
+			return 1;
+		}
+		if (who_commited < 0)
+			who_commited = committer_is_not_author(c);
+		format_person_part(sb, 'n',
+				msg + c->author.off, c->author.len,
+				&c->pretty_ctx->date_mode);
+		if (who_commited == 2) {
+			strbuf_addcstr(sb, " / ");
+			format_person_part(sb, 'n',
+				   msg + c->committer.off, c->committer.len,
+				   &c->pretty_ctx->date_mode);
+		}
+		return 1;
+
 	case 'a':	/* author ... */
+		if (!msg) {
+			return 1;
+		}
 		return format_person_part(sb, placeholder[1],
 				   msg + c->author.off, c->author.len,
 				   &c->pretty_ctx->date_mode);
 	case 'c':	/* committer ... */
+		if (!msg) {
+			return 1;
+		}
 		return format_person_part(sb, placeholder[1],
 				   msg + c->committer.off, c->committer.len,
 				   &c->pretty_ctx->date_mode);
@@ -1623,25 +1765,32 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 			strbuf_addstr(sb, c->commit_encoding);
 		return 1;
 	case 'B':	/* raw body */
+		if (!msg) {
+			return 1;
+		}
 		/* message_off is always left at the initial newline */
 		strbuf_addstr(sb, msg + c->message_off + 1);
 		return 1;
 	}
 
 	/* Now we need to parse the commit message. */
-	if (!c->commit_message_parsed)
+	if (msg && !c->commit_message_parsed)
 		parse_commit_message(c);
 
 	switch (placeholder[0]) {
 	case 's':	/* subject */
-		format_subject(sb, msg + c->subject_off, " ");
+		if (msg)
+			format_subject(sb, msg + c->subject_off, " ");
 		return 1;
 	case 'f':	/* sanitized subject */
-		eol = strchrnul(msg + c->subject_off, '\n');
-		format_sanitized_subject(sb, msg + c->subject_off, eol - (msg + c->subject_off));
+		if (msg) {
+			eol = strchrnul(msg + c->subject_off, '\n');
+			format_sanitized_subject(sb, msg + c->subject_off, eol - (msg + c->subject_off));
+		}
 		return 1;
 	case 'b':	/* body */
-		strbuf_addstr(sb, msg + c->body_off);
+		if (msg)
+			strbuf_addstr(sb, msg + c->body_off);
 		return 1;
 	}
 
@@ -1660,7 +1809,8 @@ static size_t format_commit_one(struct strbuf *sb, /* in UTF-8 */
 				goto trailer_out;
 		}
 		if (*arg == ')') {
-			format_trailers_from_commit(sb, msg + c->subject_off, &opts);
+			if (msg)
+				format_trailers_from_commit(sb, msg + c->subject_off, &opts);
 			ret = arg - placeholder + 1;
 		}
 	trailer_out:
@@ -1841,6 +1991,15 @@ static size_t userformat_want_item(struct strbuf *sb, const char *placeholder,
 	case 'd':
 	case 'D':
 		w->decorate = 1;
+		break;
+	case 'M':
+		w->merge_graph = 1;
+		break;
+	case '(':
+		{
+			const char *unused;
+			w->describe = skip_prefix(placeholder, "(describe:tags)", &unused);
+		}
 		break;
 	}
 	return 0;
@@ -2170,11 +2329,14 @@ void pretty_print_commit(struct pretty_print_context *pp,
 	}
 
 	encoding = get_log_output_encoding();
-	msg = reencoded = logmsg_reencode(commit, NULL, encoding);
+	msg = reencoded = commit->object.parsed ? logmsg_reencode(commit, NULL, encoding) : NULL;
 
 	if (pp->fmt == CMIT_FMT_ONELINE || cmit_fmt_is_mail(pp->fmt))
 		indent = 0;
 
+	if (!msg) {
+		return;
+	}
 	/*
 	 * We need to check and emit Content-type: to mark it
 	 * as 8-bit if we haven't done so.
