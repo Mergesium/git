@@ -475,6 +475,7 @@ static int cmd_log_walk(struct rev_info *rev)
 		tmp_objdir_destroy(rev->remerge_objdir);
 		rev->remerge_objdir = NULL;
 	}
+	clear_revisions(rev);
 	if (rev->diffopt.output_format & DIFF_FORMAT_CHECKDIFF &&
 	    rev->diffopt.flags.check_failed) {
 		return 02;

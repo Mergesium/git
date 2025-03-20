@@ -1506,7 +1506,6 @@ static void free_rev_cmdline(struct rev_info *revs)
 		free(revs->cmdline.rev[i].name);
 	free(revs->cmdline.rev);
 }
-
 static void add_rev_cmdline_list(struct rev_info *revs,
 				 struct commit_list *commit_list,
 				 int whence,
@@ -2923,7 +2922,6 @@ int setup_revisions(int argc, const char **argv, struct rev_info *revs, struct s
 
 	return left;
 }
-
 void clear_revisions(struct rev_info *revs)
 {
 	object_array_clear(&revs->pending);
