@@ -169,11 +169,11 @@ test_expect_success 'Second plain update merge linked with --commit' '
 test_expect_success '2nd merge --commit: unreplaced commits are correct' '
 
 	cat >expect <<-\EOF &&
-		*   5fb5c7f  (Me)  Merge tag '\''other-4'\'' into main-commit (HEAD -> main-commit, main-linked-2)
+		*   4cb9190  (Me)  Merge tag '\''other-4'\'' into main-commit (HEAD -> main-commit, main-linked-2)
 		|\  
-		| * 10d4ee2  (Someone Else)  History-Link: 51e8ff6
-		*   d60b575  (Me)  Merge tag '\''other-2'\'' into main-commit (main-linked-1)
-		|\  
+		| * d0343ec  (Someone Else)  History-Link: 51e8ff6
+		* | d60b575  (Me)  Merge tag '\''other-2'\'' into main-commit (main-linked-1)
+		|\| 
 		| * 6f8b72f  (Someone Else)  History-Link: 2a39b12
 		* 63186fc  (Me)  my-1 (tag: my-1, main)
 		* bbd33d1  (Me)  my-start (tag: my-start)
@@ -185,9 +185,9 @@ test_expect_success '2nd merge --commit: unreplaced commits are correct' '
 test_expect_success '2nd merge --commit: replacement commits are correct' '
 
 	cat >expect <<-\EOF &&
-		*   5fb5c7f  (Me)  Merge tag '\''other-4'\'' into main-commit (HEAD -> main-commit, main-linked-2)
+		*   4cb9190  (Me)  Merge tag '\''other-4'\'' into main-commit (HEAD -> main-commit, main-linked-2)
 		|\  
-		| * 10d4ee2  (Someone Else)  other-4 (replaced)
+		| * d0343ec  (Someone Else)  other-4 (replaced)
 		| * e4306dc  (Someone Else)  other-3 (tag: other-3)
 		| * 2a39b12  (Someone Else)  other-2 (tag: other-2)
 		* |   d60b575  (Me)  Merge tag '\''other-2'\'' into main-commit (main-linked-1)
@@ -269,12 +269,12 @@ test_expect_success 'rebase into linked history' '
 test_expect_success 'rebased with link: unreplaced commits are correct' '
 
 	cat >expect <<-\EOF &&
-		* 19b94b7  (Me)  my (HEAD -> main-rebase)
-		*   d43a7ea  (Me)  Merge tag '\''other-4'\'' into main-rebase
+		* 0e36b62  (Me)  my (HEAD -> main-rebase)
+		*   7bc4e2e  (Me)  Merge tag '\''other-4'\'' into main-rebase
 		|\  
-		| * 718df36  (Someone Else)  History-Link: 51e8ff6
-		*   8306d85  (Me)  Merge tag '\''other-2'\'' into main-rebase
-		|\  
+		| * 18a3084  (Someone Else)  History-Link: 51e8ff6
+		* | 8306d85  (Me)  Merge tag '\''other-2'\'' into main-rebase
+		|\| 
 		| * e6f7c3c  (Someone Else)  History-Link: 2a39b12
 		* 63186fc  (Me)  my-1 (tag: my-1, main)
 		* bbd33d1  (Me)  my-start (tag: my-start)
@@ -286,10 +286,10 @@ test_expect_success 'rebased with link: unreplaced commits are correct' '
 test_expect_success 'rebased with link: replaced commits are correct' '
 
 	cat >expect <<-\EOF &&
-		* 19b94b7  (Me)  my (HEAD -> main-rebase)
-		*   d43a7ea  (Me)  Merge tag '\''other-4'\'' into main-rebase
+		* 0e36b62  (Me)  my (HEAD -> main-rebase)
+		*   7bc4e2e  (Me)  Merge tag '\''other-4'\'' into main-rebase
 		|\  
-		| * 718df36  (Someone Else)  other-4 (replaced)
+		| * 18a3084  (Someone Else)  other-4 (replaced)
 		| * e4306dc  (Someone Else)  other-3 (tag: other-3)
 		| * 2a39b12  (Someone Else)  other-2 (tag: other-2)
 		* |   8306d85  (Me)  Merge tag '\''other-2'\'' into main-rebase
@@ -315,12 +315,12 @@ test_expect_success '2nd rebase preserves links' '
 test_expect_success 'rebased without link: unreplaced commits are correct' '
 
 	cat >expect <<-\EOF &&
-		* 53134de  (Me)  my (HEAD -> main-rebase)
-		*   0c1edb0  (Me)  Merge tag '\''other-4'\'' into main-rebase
+		* 23b4cd8  (Me)  my (HEAD -> main-rebase)
+		*   7b80de2  (Me)  Merge tag '\''other-4'\'' into main-rebase
 		|\  
-		| * 718df36  (Someone Else)  History-Link: 51e8ff6
-		*   97b4e29  (Me)  Merge tag '\''other-2'\'' into main-rebase
-		|\  
+		| * 18a3084  (Someone Else)  History-Link: 51e8ff6
+		* | 97b4e29  (Me)  Merge tag '\''other-2'\'' into main-rebase
+		|\| 
 		| * e6f7c3c  (Someone Else)  History-Link: 2a39b12
 		* 63186fc  (Me)  my-1 (tag: my-1, main)
 		* bbd33d1  (Me)  my-start (tag: my-start)
@@ -332,10 +332,10 @@ test_expect_success 'rebased without link: unreplaced commits are correct' '
 test_expect_success 'rebased without link: replaced commits are correct' '
 
 	cat >expect <<-\EOF &&
-		* 53134de  (Me)  my (HEAD -> main-rebase)
-		*   0c1edb0  (Me)  Merge tag '\''other-4'\'' into main-rebase
+		* 23b4cd8  (Me)  my (HEAD -> main-rebase)
+		*   7b80de2  (Me)  Merge tag '\''other-4'\'' into main-rebase
 		|\  
-		| * 718df36  (Someone Else)  other-4 (replaced)
+		| * 18a3084  (Someone Else)  other-4 (replaced)
 		| * e4306dc  (Someone Else)  other-3 (tag: other-3)
 		| * 2a39b12  (Someone Else)  other-2 (tag: other-2)
 		* |   97b4e29  (Me)  Merge tag '\''other-2'\'' into main-rebase
@@ -361,12 +361,12 @@ test_expect_success '3rd rebase with link preserves existing links' '
 test_expect_success '3rd rebase w/link: unreplaced commits are correct' '
 
 	cat >expect <<-\EOF &&
-		* 1f6ae89  (Me)  my (HEAD -> main-rebase)
-		*   41e9a0a  (Me)  Merge tag '\''other-4'\'' into main-rebase
+		* 171f674  (Me)  my (HEAD -> main-rebase)
+		*   db226a6  (Me)  Merge tag '\''other-4'\'' into main-rebase
 		|\  
-		| * 718df36  (Someone Else)  History-Link: 51e8ff6
-		*   cff07bd  (Me)  Merge tag '\''other-2'\'' into main-rebase
-		|\  
+		| * 18a3084  (Someone Else)  History-Link: 51e8ff6
+		* | cff07bd  (Me)  Merge tag '\''other-2'\'' into main-rebase
+		|\| 
 		| * e6f7c3c  (Someone Else)  History-Link: 2a39b12
 		* 63186fc  (Me)  my-1 (tag: my-1, main)
 		* bbd33d1  (Me)  my-start (tag: my-start)
@@ -378,10 +378,10 @@ test_expect_success '3rd rebase w/link: unreplaced commits are correct' '
 test_expect_success '3rd rebase w/link: replaced commits are correct' '
 
 	cat >expect <<-\EOF &&
-		* 1f6ae89  (Me)  my (HEAD -> main-rebase)
-		*   41e9a0a  (Me)  Merge tag '\''other-4'\'' into main-rebase
+		* 171f674  (Me)  my (HEAD -> main-rebase)
+		*   db226a6  (Me)  Merge tag '\''other-4'\'' into main-rebase
 		|\  
-		| * 718df36  (Someone Else)  other-4 (replaced)
+		| * 18a3084  (Someone Else)  other-4 (replaced)
 		| * e4306dc  (Someone Else)  other-3 (tag: other-3)
 		| * 2a39b12  (Someone Else)  other-2 (tag: other-2)
 		* |   cff07bd  (Me)  Merge tag '\''other-2'\'' into main-rebase
@@ -409,12 +409,12 @@ test_expect_success '4th rebase changes link URL' '
 test_expect_success '4th rebase w/re-link: unreplaced commits are correct' '
 
 	cat >expect <<-\EOF &&
-		* 4bfc68c  (Me)  my (HEAD -> main-rebase)
-		*   99dfcf1  (Me)  Merge tag '\''other-4'\'' into main-rebase
+		* 26a40fa  (Me)  my (HEAD -> main-rebase)
+		*   9fffd2a  (Me)  Merge tag '\''other-4'\'' into main-rebase
 		|\  
-		| * b06adbc  (Someone Else)  History-Link: 51e8ff6
-		*   1511805  (Me)  Merge tag '\''other-2'\'' into main-rebase
-		|\  
+		| * 6691af4  (Someone Else)  History-Link: 51e8ff6
+		* | 1511805  (Me)  Merge tag '\''other-2'\'' into main-rebase
+		|\| 
 		| * a4fa538  (Someone Else)  History-Link: 2a39b12
 		* 63186fc  (Me)  my-1 (tag: my-1, main)
 		* bbd33d1  (Me)  my-start (tag: my-start)
@@ -426,10 +426,10 @@ test_expect_success '4th rebase w/re-link: unreplaced commits are correct' '
 test_expect_success '4th rebase w/re-link: replaced commits are correct' '
 
 	cat >expect <<-\EOF &&
-		* 4bfc68c  (Me)  my (HEAD -> main-rebase)
-		*   99dfcf1  (Me)  Merge tag '\''other-4'\'' into main-rebase
+		* 26a40fa  (Me)  my (HEAD -> main-rebase)
+		*   9fffd2a  (Me)  Merge tag '\''other-4'\'' into main-rebase
 		|\  
-		| * b06adbc  (Someone Else)  other-4 (replaced)
+		| * 6691af4  (Someone Else)  other-4 (replaced)
 		| * e4306dc  (Someone Else)  other-3 (tag: other-3)
 		| * 2a39b12  (Someone Else)  other-2 (tag: other-2)
 		* |   1511805  (Me)  Merge tag '\''other-2'\'' into main-rebase
@@ -498,11 +498,11 @@ test_expect_success '2nd merge updated' '
 test_expect_success '4th merge udpated: unreplaced commits are correct' '
 
 	cat >expect <<-\EOF &&
-		*   6787674  (Me)  Merge tag '\''other-4'\'' into main-def-link (HEAD -> main-def-link)
+		*   818f8a5  (Me)  Merge tag '\''other-4'\'' into main-def-link (HEAD -> main-def-link)
 		|\  
-		| * 043c792  (Someone Else)  History-Link: 51e8ff6
-		*   a6b6bd6  (Me)  Merge tag '\''other-2'\'' into main-def-link
-		|\  
+		| * d5894e0  (Someone Else)  History-Link: 51e8ff6
+		* | a6b6bd6  (Me)  Merge tag '\''other-2'\'' into main-def-link
+		|\| 
 		| * 8cfaa08  (Someone Else)  History-Link: 2a39b12
 		* 63186fc  (Me)  my-1 (tag: my-1, main)
 		* bbd33d1  (Me)  my-start (tag: my-start)
