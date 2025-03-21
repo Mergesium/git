@@ -341,6 +341,7 @@ static int __attribute__((warn_unused_result)) prepare_histlink_commit(
 	const char *placeholder_oid;
 	struct strbuf option_link_buf = STRBUF_INIT;
 	const char *option_link = xc->option_link;
+	struct commit_list *parent = NULL;
 	struct commit *repl = NULL;
 
 	if (!option_link) {
@@ -372,7 +373,12 @@ static int __attribute__((warn_unused_result)) prepare_histlink_commit(
 	/* We are going to make a new commit. */
 	git_committer_info(IDENT_STRICT);
 
-	if (commit_tree(buf.buf, buf.len, the_hash_algo->empty_tree, NULL,
+	/* Link to the merge base (may be previously merged placeholder
+	 * or a merged commit from the linked tree) */
+	if (base)
+		commit_list_insert(base, &parent);
+
+	if (commit_tree(buf.buf, buf.len, the_hash_algo->empty_tree, parent,
 			placeholder, author_ident, oc->sign_commit)) {
 		/* replacement commit already exist*/
 		die(_("failed to write commit object"));

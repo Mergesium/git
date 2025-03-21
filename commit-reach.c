@@ -104,6 +104,13 @@ fprintf(stderr, _("report from %s at %s:%i     may RESULT\n"), __FUNCTION__, __F
 			parents = parents->next;
 			if ((p->object.flags & flags) == flags)
 				continue;
+			if (flags & PARENT1) {
+				/* If the PARENT1 commit is a graft, enqueue the placeholder instead */
+				const struct object_id *repl = lookup_replace_object(r, &p->object.oid);
+				if (repl != &p->object.oid) {
+					p = lookup_commit(r, repl);
+				}
+			}
 			int res = repo_parse_commit(r, p);
 			p->object.flags |= flags;
 			if (res)
