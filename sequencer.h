@@ -93,6 +93,7 @@ enum todo_command {
 	TODO_EXEC,
 	TODO_BREAK,
 	TODO_LABEL,
+	TODO_UPDATEREF,
 	TODO_RESET,
 	TODO_MERGE,
 	/* commands that do nothing but are counted for reporting progress */
@@ -104,7 +105,10 @@ enum todo_command {
 
 struct todo_item {
 	enum todo_command command;
+	/* used by fixup, merge "-c" and "-C" options*/
 	struct commit *commit;
+	/* used by label "-r" option */
+	struct strbuf branchname;
 	unsigned int flags;
 	int arg_len;
 	/* The offset of the command and its argument in the strbuf */
@@ -154,9 +158,10 @@ int sequencer_remove_state(struct replay_opts *opts);
 #define TODO_LIST_ROOT_WITH_ONTO (1U << 6)
 #define TODO_LIST_REAPPLY_CHERRY_PICKS (1U << 7)
 #define TODO_LIST_WARN_SKIPPED_CHERRY_PICKS (1U << 8)
+#define TODO_LIST_DONT_RESET_BRANCHES (1U << 9)
 
 int sequencer_make_script(struct repository *r, struct strbuf *out, int argc,
-			  const char **argv, unsigned flags);
+			  const char **argv, const struct commit *head, unsigned flags);
 
 int complete_action(struct repository *r, struct replay_opts *opts, unsigned flags,
 		    const char *shortrevisions, const char *onto_name,

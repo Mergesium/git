@@ -213,6 +213,14 @@ As a special case, you may use "A\...B" as a shortcut for the
 merge base of A and B if there is exactly one merge base. You can
 leave out at most one of A and B, in which case it defaults to HEAD.
 
+--no-reset-branches::
+    By default, when rewriting merges where the commits on a merged branch are
+	also rewritten, the ref at those branch tips are also updated to point
+	to the rewritten branch tips. Effectively this also rebases the merged
+	branches.
+	This options prevents those branches being rebased, by leaving their
+	refs un-updated.
+
 --keep-base::
 	Set the starting point at which to create the new commits to the
 	merge base of <upstream> <branch>. Running

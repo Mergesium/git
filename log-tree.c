@@ -238,6 +238,15 @@ void load_ref_decorations(struct decoration_filter *filter, int flags)
 	}
 }
 
+void load_only_head_decorations(struct repository *r)
+{
+	if (!decoration_loaded) {
+		decoration_loaded = 1;
+		decoration_flags = DECORATE_SHORT_REFS;
+		refs_for_each_fullref_in(get_main_ref_store(r), "refs/heads/", add_ref_decoration, NULL);
+	}
+}
+
 static void show_parents(struct commit *commit, int abbrev, FILE *file)
 {
 	struct commit_list *p;
