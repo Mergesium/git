@@ -17,6 +17,7 @@
 #include "cache-tree.h"
 #include "unpack-trees.h"
 #include "lockfile.h"
+#include "log-tree.h"
 #include "parse-options.h"
 #include "commit.h"
 #include "diff.h"
@@ -101,6 +102,7 @@ struct rebase_options {
 	struct strbuf git_format_patch_opt;
 	int reschedule_failed_exec;
 	int reapply_cherry_picks;
+	int dont_reset_branches;
 	int fork_point;
 };
 
@@ -282,8 +284,13 @@ static int do_interactive_rebase(struct rebase_options *opts, unsigned flags)
 		strvec_pushf(&make_script_args, "^%s",
 			     oid_to_hex(&opts->restrict_revision->object.oid));
 
+	if (!opts->dont_reset_branches) {
+		load_only_head_decorations(the_repository);
+	}
+
 	ret = sequencer_make_script(the_repository, &todo_list.buf,
 				    make_script_args.nr, make_script_args.v,
+					lookup_commit(the_repository, &opts->orig_head),
 				    flags);
 
 	if (ret)
@@ -322,6 +329,7 @@ static int run_sequencer_rebase(struct rebase_options *opts,
 	flags |= abbreviate_commands ? TODO_LIST_ABBREVIATE_CMDS : 0;
 	flags |= opts->remove_merges ? TODO_LIST_REMOVE_MERGES : 0;
 	flags |= opts->root_with_onto ? TODO_LIST_ROOT_WITH_ONTO : 0;
+	flags |= opts->dont_reset_branches ? TODO_LIST_DONT_RESET_BRANCHES : 0;
 	flags |= opts->reapply_cherry_picks ? TODO_LIST_REAPPLY_CHERRY_PICKS : 0;
 	flags |= opts->flags & REBASE_NO_QUIET ? TODO_LIST_WARN_SKIPPED_CHERRY_PICKS : 0;
 
@@ -1146,6 +1154,8 @@ int cmd_rebase(int argc, const char **argv, const char *prefix)
 		OPT_BOOL(0, "reschedule-failed-exec",
 			 &reschedule_failed_exec,
 			 N_("automatically re-schedule any `exec` that fails")),
+		OPT_BOOL(0, "no-reset-branches", &options.dont_reset_branches,
+			 N_("do not reset merged branches to their rewritten heads")),
 		OPT_BOOL(0, "reapply-cherry-picks", &options.reapply_cherry_picks,
 			 N_("apply all changes, even those already present upstream")),
 		OPT_END(),
