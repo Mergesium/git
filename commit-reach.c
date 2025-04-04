@@ -16,6 +16,9 @@
 // #define TRACE_BACKPORTS 1
 // #define TRACE_OTHERTOPIC 1
 
+declare_commit_slab(grafts, struct commit *);
+implement_static_commit_slab(grafts, struct commit *);
+
 #define unlikely(z) __builtin_expect(z,0)
 
 static const unsigned all_flags = (PARENT1 | PARENT2 | STALE | RESULT);
@@ -1455,6 +1458,29 @@ static void merge_insights(struct merge_insight *mi)
 
 }
 
+/*
+ * Adds the given flags to a commit, but also for replacements (grafts),
+ * it adds the HISTLINK flag to mark the repository (history-link) boundary,
+ * and records the graft mapping.
+ */
+static void mark_as_parent(struct repository *r, struct grafts *grafts, struct commit *h, unsigned int flags)
+{
+	/* If the PARENT1 commit is a graft, work on the original instead */
+	const struct object_id *repl = lookup_replace_object(r, &h->object.oid);
+	if (repl != &h->object.oid) {
+		struct commit *rh = lookup_commit(r, repl);
+		/* techically, this is merely a graft - the flag should mean "HISTLINK_OR_GRAFT"*/
+		/* FIXME: I think the search can end at this graft. */
+		h->object.flags |= HISTLINK;
+		rh->object.flags |= flags;
+		/*
+		 * The grafts are recorded to track nested linked histories
+		 */
+		*grafts_at(grafts, rh) = h;
+	}
+	h->object.flags |= flags;
+}
+
 /* FIXME: if the common_ancestor is not needed (ie, merge base found first), eg.
  * if not displaying a merge graph or showing exact conflict labels, the search
  * can end as soon as the merge base is found.
@@ -1485,6 +1511,7 @@ static struct commit *repo_get_merge_pivots_by_gen(struct repository *r,
 	struct parent_list *cmam = NULL, **cmam_tail = &cmam;
 	// struct commit *cma, *cmf;
 
+	struct grafts grafts;
 	assert(base_ptr);
 //	assert(corrected_commit_dates_enabled(r));
 	notfound = repo_parse_commit_gently(r, b, 0);
@@ -1495,9 +1522,11 @@ static struct commit *repo_get_merge_pivots_by_gen(struct repository *r,
 	assert(b->object.parsed);
 	*base_ptr = NULL;
 
+	init_grafts(&grafts);
+
 //	b->object.flags |= PARENT2;
 	do {
-		h->object.flags |= PARENT1;
+		mark_as_parent(r, &grafts, h, PARENT1);
 #if TRACE
 fprintf(stderr, " consider H: %s\n", find_unique_abbrev(&h->object.oid, DEFAULT_ABBREV));
 if (h->object.flags & UNINTERESTING) {
@@ -1522,7 +1551,7 @@ if (h->object.flags & UNINTERESTING) {
 		for (b_gen = commit_graph_generation(r, b);
 			h_gen <= b_gen;	b_gen = commit_graph_generation(r, b), num_visited++)
 		{
-			b->object.flags |= PARENT2;
+			mark_as_parent(r, &grafts, b, PARENT2);
 			unmark_uninteresting(b, NULL, "%s  IB %s %05x\n", 0);
 #if TRACE
 fprintf(stderr, "___2 %s f=%05x\n", find_unique_abbrev(&b->object.oid, DEFAULT_ABBREV), b->object.flags);
@@ -1581,8 +1610,12 @@ fprintf(stderr, "___2 next = %s\n", find_unique_abbrev(&b->parents->item->object
 		h = h->parents->item;
 	} while (1);
 
-	// assert(!h || h == b || !(h->object.flags & PARENT2));
-	common_ancestor = (h == b) ? h : NULL;
+	if (h == b) {
+		struct commit **ca_graft_location = grafts_peek(&grafts, h);
+		common_ancestor = ca_graft_location ? *ca_graft_location : h;
+	} else
+		common_ancestor = NULL;
+
 	/*
 	 * Classify and select commits to display (only if graph is requested)
 	 */
@@ -1633,6 +1666,7 @@ fprintf(stderr, "___IMB2 %s %05x\n", find_unique_abbrev(&(*base_ptr)->object.oid
 		base_ptr && *base_ptr ? chex(*base_ptr) : "none",
 		common_ancestor ? chex(common_ancestor) : "none");
 #endif
+	clear_grafts(&grafts);
 	return common_ancestor;
 }
 
@@ -1711,16 +1745,19 @@ static struct commit *repo_get_merge_pivots_unsorted(
 	struct commit_list *cmaq = NULL,**cmaq_tail = &cmaq;
 	struct parent_list *cmam = NULL, **cmam_tail = &cmam;
 
+	struct grafts grafts;
 	assert(base_ptr);
 	*base_ptr = NULL;
 
 	if (repo_parse_commit(r, b))
 		return NULL;
 
+	init_grafts(&grafts);
 	workaround_for_merge_counts(branch);
-	b->object.flags |= PARENT2;
+	mark_as_parent(r, &grafts, b, PARENT2);
 	do {
-		h->object.flags |= PARENT1;
+		mark_as_parent(r, &grafts, h, PARENT1);
+		// h->object.flags |= PARENT1;
 #if TRACE
 fprintf(stderr, " consider H: %s date=%li\n", find_unique_abbrev(&h->object.oid, DEFAULT_ABBREV), h->date);
 if (h->object.flags & UNINTERESTING) {
@@ -1737,7 +1774,7 @@ if (h->object.flags & UNINTERESTING) {
 		mark_merged_uninteresting(r, h, h, "%s   H %s %05x from %s %05x\n", 0);
 		for(int keep_going = 1; !!b & !!keep_going;)
 		{
-			b->object.flags |= PARENT2;
+			mark_as_parent(r, &grafts, b, PARENT2);
 #if TRACE
 fprintf(stderr, "___2 %s f=%05x date=%li\n", find_unique_abbrev(&b->object.oid, DEFAULT_ABBREV), b->object.flags, b->date);
 #endif
@@ -1784,7 +1821,8 @@ fprintf(stderr, "___2 next = %s\n", find_unique_abbrev(&b->parents->item->object
 #endif
 		}
 		if (h->object.flags & PARENT2) {
-			common_ancestor = h;
+			struct commit **ca_graft_location = grafts_peek(&grafts, h);
+			common_ancestor = ca_graft_location ? *ca_graft_location : h;
 			break;
 		}
 		if (!h->parents) {
@@ -1856,6 +1894,7 @@ fprintf(stderr, "___IMB2 %s %05x\n", find_unique_abbrev(&(*base_ptr)->object.oid
 		base_ptr && *base_ptr ? chex(*base_ptr) : "none",
 		common_ancestor ? chex(common_ancestor) : "none");
 #endif
+	clear_grafts(&grafts);
 	return common_ancestor;
 }
 

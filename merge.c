@@ -254,7 +254,8 @@ enum ll_merge_result merge_common_scenarios(
 		 * but it can be overriden by option_link to upgrade to a link instead.
 		 */
 		if (oc->allow_unrelated_histories <= 0) { /* auto or disallow */
-			if (!xc->option_link && !base && !oc->allow_unrelated_histories)
+			if (!xc->option_link && !base && !oc->allow_unrelated_histories &&
+				!(common_ancestor->object.flags & HISTLINK))
 				return LL_MERGE_UNRELATED;
 			else if (want_history_link(xc) || (base && !oc->allow_unrelated_histories))
 				/* Link the unrelated history */
