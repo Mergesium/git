@@ -34,6 +34,7 @@
 #include "bloom.h"
 #include "json-writer.h"
 #include "list-objects-filter-options.h"
+#include "replace-object.h"
 
 volatile show_early_output_fn_t show_early_output;
 
@@ -1120,6 +1121,22 @@ static void try_to_simplify_commit(struct rev_info *revs, struct commit *commit)
 		commit->object.flags |= TREESAME;
 }
 
+
+/*
+ * Mark the commit with a flag.
+ * If the commit is a graft, propagate the same mark to the replacement
+ */
+static void mark_commit_and_replacement(struct repository *r,
+	struct commit *c, unsigned int flags)
+{
+	const struct object_id *repl = lookup_replace_object(r, &c->object.oid);
+	if (repl != &c->object.oid) {
+		struct commit *rh = lookup_commit(r, repl);
+		rh->object.flags |= flags;
+	}
+	c->object.flags |= flags;
+}
+
 static int process_parents(struct rev_info *revs, struct commit *commit,
 			   struct commit_list **list, struct prio_queue *queue)
 {
@@ -1151,7 +1168,7 @@ static int process_parents(struct rev_info *revs, struct commit *commit,
 			struct commit *p = parent->item;
 			parent = parent->next;
 			if (p)
-				p->object.flags |= UNINTERESTING;
+				mark_commit_and_replacement(revs->repo, p, UNINTERESTING);
 			if (repo_parse_commit_gently(revs->repo, p, 1) < 0)
 				continue;
 			if (p->parents)
