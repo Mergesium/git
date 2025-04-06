@@ -507,6 +507,7 @@ const char *prettify_refname(const char *name)
 {
 	if (skip_prefix(name, "refs/heads/", &name) ||
 	    skip_prefix(name, "refs/tags/", &name) ||
+	    skip_prefix(name, "refs/rtags/", &name) ||
 	    skip_prefix(name, "refs/remotes/", &name))
 		; /* nothing */
 	return name;
@@ -516,6 +517,7 @@ static const char *ref_rev_parse_rules[] = {
 	"%.*s",
 	"refs/%.*s",
 	"refs/tags/%.*s",
+	"refs/rtags/%.*s",
 	"refs/heads/%.*s",
 	"refs/remotes/%.*s",
 	"refs/remotes/%.*s/HEAD",

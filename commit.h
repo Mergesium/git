@@ -107,7 +107,10 @@ enum decoration_type {
 #endif
 	DECORATION_REF_LOCAL,
 	DECORATION_REF_REMOTE,
-	DECORATION_REF_TAG,
+	DECORATION_REF_TAG, /* local, lightweight tag */
+	DECORATION_REF_ATAG, /* local, annotated tag */
+	DECORATION_REF_RTAG, /* remote, lightweight tag */
+	DECORATION_REF_RATAG, /* remote, annotated tag */
 	DECORATION_REF_STASH,
 	DECORATION_REF_HEAD,
 	DECORATION_GRAFTED,

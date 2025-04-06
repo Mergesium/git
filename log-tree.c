@@ -32,7 +32,10 @@ static char decoration_colors[][COLOR_MAXLEN] = {
 	GIT_COLOR_RESET,
 	GIT_COLOR_BOLD_GREEN,	/* REF_LOCAL */
 	GIT_COLOR_BOLD_RED,	/* REF_REMOTE */
-	GIT_COLOR_BOLD_YELLOW,	/* REF_TAG */
+	GIT_COLOR_FAINT_YELLOW,	/* DECORATION_REF_TAG */
+	GIT_COLOR_BOLD_YELLOW,	/* DECORATION_REF_ATAG */
+	GIT_COLOR_FAINT_YELLOW,	/* DECORATION_REF_RTAG */
+	GIT_COLOR_YELLOW,		/* DECORATION_REF_RATAG */
 	GIT_COLOR_BOLD_MAGENTA,	/* REF_STASH */
 	GIT_COLOR_BOLD_CYAN,	/* REF_HEAD */
 	GIT_COLOR_BOLD_BLUE,	/* GRAFTED */
@@ -43,6 +46,9 @@ static const char *color_decorate_slots[] = {
 	[DECORATION_REF_LOCAL]	= "branch",
 	[DECORATION_REF_REMOTE] = "remoteBranch",
 	[DECORATION_REF_TAG]	= "tag",
+	[DECORATION_REF_ATAG]	= "rel",
+	[DECORATION_REF_RTAG]	= "rtag",
+	[DECORATION_REF_RATAG]	= "rrel",
 	[DECORATION_REF_STASH]	= "stash",
 	[DECORATION_REF_HEAD]	= "HEAD",
 	[DECORATION_GRAFTED]	= "grafted",
@@ -197,7 +203,9 @@ static int add_ref_decoration(const char *refname, const struct object_id *oid,
 	else if (starts_with(refname, "refs/remotes/"))
 		deco_type = DECORATION_REF_REMOTE;
 	else if (starts_with(refname, "refs/tags/"))
-		deco_type = DECORATION_REF_TAG;
+		deco_type = objtype == OBJ_COMMIT ? DECORATION_REF_TAG : DECORATION_REF_ATAG;
+	else if (starts_with(refname, "refs/rtags/"))
+		deco_type = objtype == OBJ_COMMIT ? DECORATION_REF_RTAG : DECORATION_REF_RATAG;
 	else if (!strcmp(refname, "refs/stash"))
 		deco_type = DECORATION_REF_STASH;
 	else if (!strcmp(refname, "HEAD"))
@@ -210,7 +218,7 @@ static int add_ref_decoration(const char *refname, const struct object_id *oid,
 		obj = ((struct tag *)obj)->tagged;
 		if (!obj)
 			break;
-		repo_add_name_decoration(the_repository, DECORATION_REF_TAG, refname, obj);
+		repo_add_name_decoration(the_repository, deco_type, refname, obj);
 	}
 	return 0;
 }
@@ -389,8 +397,20 @@ void repo_format_decorations_extended(
 				strbuf_addstr(sb, prefix);
 				strbuf_addstr(sb, color_reset);
 				strbuf_addstr(sb, decorate_get_color(use_color, decoration->type));
-				if (decoration->type == DECORATION_REF_TAG)
-					strbuf_addstr(sb, "tag: ");
+				switch (decoration->type) {
+					case DECORATION_REF_TAG:
+						strbuf_addstr(sb, "tag: ");
+						break;
+					case DECORATION_REF_ATAG:
+						strbuf_addstr(sb, "rel: ");
+						break;
+					case DECORATION_REF_RTAG:
+						strbuf_addstr(sb, "rtag: ");
+						break;
+					case DECORATION_REF_RATAG:
+						strbuf_addstr(sb, "rrel: ");
+						break;
+				}
 
 				show_name(sb, decoration);
 
